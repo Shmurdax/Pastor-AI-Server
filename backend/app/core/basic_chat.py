@@ -963,6 +963,11 @@ def _rerank_scores(query: str, passages: list[dict]) -> list[float] | None:
     if not passages or not _flag_enabled("CHAT_RERANK", "1"):
         return None
     try:
+        from pastor_ai.workspace_env import load_workspace_env
+
+        # RunPod can clear process environment after boot. The file is the
+        # source of truth for the GPU rerank address.
+        load_workspace_env()
         from .search_sidecar import SidecarReranker, sidecar_url
     except Exception:
         return None
