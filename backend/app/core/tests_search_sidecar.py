@@ -97,6 +97,32 @@ class SearchSidecarContractTests(unittest.TestCase):
         self.assertEqual(captured["body"]["input"]["pairs"], [["question", "sermon"]])
         self.assertGreaterEqual(captured["timeout"], 180)
 
+    def test_direct_sidecar_sends_bearer_and_rejects_a_missing_key(self):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(_encode, _predict))
+        port = server.server_address[1]
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        base = f"http://127.0.0.1:{port}"
+        try:
+            with mock.patch.dict(os.environ, {"VLLM_API_KEY": "sidecar-key"}, clear=False):
+                self.assertEqual(SidecarReranker(base).predict([["q", "ab"]]), [2.0])
+                from urllib.error import HTTPError
+                from urllib.request import Request, urlopen
+
+                denied = Request(
+                    f"{base}/rerank",
+                    data=json.dumps({"pairs": [["q", "ab"]]}).encode(),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with self.assertRaises(HTTPError) as caught:
+                    urlopen(denied, timeout=5)
+                self.assertEqual(caught.exception.code, 401)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+
     def test_embeddings_use_sidecar_without_hiding_cuda(self):
         import core.embeddings_utils as embeddings
 
