@@ -194,8 +194,9 @@ if ! curl -sf "http://127.0.0.1:${QDRANT_PORT}/readyz" >/dev/null 2>&1 \
     cd '${QDRANT_STORAGE}/..' &&
     mkdir -p storage &&
     export QDRANT__SERVICE__HTTP_PORT=${QDRANT_PORT} &&
+    export QDRANT__STORAGE__STORAGE_PATH='${QDRANT_STORAGE}' &&
     '${QDRANT_BIN}' --storage-path '${QDRANT_STORAGE}' >> '${LOG_DIR}/qdrant.log' 2>&1 ||
-    (cd '${QDRANT_STORAGE}' && '${QDRANT_BIN}' >> '${LOG_DIR}/qdrant.log' 2>&1)
+    '${QDRANT_BIN}' >> '${LOG_DIR}/qdrant.log' 2>&1
   "
   sleep 4
   curl -sf "http://127.0.0.1:${QDRANT_PORT}/" >/dev/null \
@@ -222,7 +223,12 @@ SEARCH_SIDECAR_URL=""
 if [[ -f "$CONFIG_ENV" ]]; then
   _remote_sidecar="$(grep -E '^SEARCH_SIDECAR_URL=' "$CONFIG_ENV" | tail -1 | cut -d= -f2- | tr -d '"' | tr -d "'")"
   case "$_remote_sidecar" in
-    http://127.0.0.1*|http://localhost*|http://[::1]*|https://127.0.0.1*|https://localhost*|https://[::1]*) ;;
+    http://127.0.0.1*|http://localhost*|http://[::1]*|https://127.0.0.1*|https://localhost*|https://[::1]*)
+      # A CPU pod reaches Gemma and the reranker through a local tunnel.
+      if [[ "${CPU_ONLY:-0}" == "1" ]]; then
+        SEARCH_SIDECAR_URL="$_remote_sidecar"
+      fi
+      ;;
     http://*|https://*) SEARCH_SIDECAR_URL="$_remote_sidecar" ;;
   esac
 fi
@@ -536,7 +542,7 @@ screen -dmS django bash -c "
   export INGEST_QDRANT_UPSERT_BATCH='${INGEST_QDRANT_UPSERT_BATCH:-128}' &&
   python manage.py migrate --noinput &&
   python manage.py ensure_superuser &&
-  exec gunicorn pastor_ai.wsgi:application --bind 0.0.0.0:${DJANGO_PORT} --worker-class gthread --threads 4 --workers 2 --timeout 1800 \
+  exec gunicorn pastor_ai.wsgi:application --bind 0.0.0.0:${DJANGO_PORT} --worker-class gthread --threads 4 --workers ${GUNICORN_WORKERS:-2} --timeout 1800 \
     >> '${LOG_DIR}/django.log' 2>&1
 "
 sleep 3
@@ -593,6 +599,10 @@ screen -ls | grep -q 'video-ingest' && log "Video ingest worker on screen video-
   || warn "Video ingest worker did not start — see ${LOG_DIR}/video_ingest_worker.log"
 
 # Tunnel. Production uses a named Cloudflare tunnel; tokens.env may still say ngrok.
+# TUNNEL=off keeps this pod from taking the public hostname.
+if [[ "${TUNNEL:-}" == "off" || "${TUNNEL:-}" == "none" ]]; then
+  log "Cloudflare tunnel left off"
+else
 if [[ "${TUNNEL:-}" == "ngrok" ]] && ! command -v ngrok >/dev/null 2>&1; then
   warn "TUNNEL=ngrok but ngrok is not installed — using cloudflared"
   TUNNEL=cloudflared
@@ -654,6 +664,7 @@ case "$TUNNEL" in
     fi
     ;;
 esac
+fi
 
 echo ""
 screen -list || true
