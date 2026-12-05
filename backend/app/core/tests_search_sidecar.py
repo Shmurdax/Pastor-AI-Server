@@ -83,6 +83,7 @@ class SearchSidecarContractTests(unittest.TestCase):
             captured["url"] = req.full_url
             captured["timeout"] = timeout
             captured["auth"] = req.headers.get("Authorization")
+            captured["ua"] = req.headers.get("User-agent") or req.headers.get("User-Agent")
             captured["body"] = json.loads(req.data.decode())
             return FakeResponse()
 
@@ -94,6 +95,7 @@ class SearchSidecarContractTests(unittest.TestCase):
         self.assertEqual(scores, [0.5])
         self.assertEqual(captured["url"], "https://api.runpod.ai/v2/abc123/runsync")
         self.assertEqual(captured["auth"], "Bearer test-key")
+        self.assertTrue(str(captured["ua"]).startswith("Mozilla/5.0"))
         self.assertEqual(captured["body"]["input"]["pairs"], [["question", "sermon"]])
         self.assertGreaterEqual(captured["timeout"], 180)
 

@@ -271,7 +271,7 @@ def _message_text(payload: dict) -> str:
 
 
 def _post_llm(body: dict, *, timeout: float | None = None):
-    headers = {"Content-Type": "application/json"}
+    headers = {"Content-Type": "application/json", "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"}
     key = vllm_api_key()
     if key:
         headers["Authorization"] = f"Bearer {key}"
