@@ -3,12 +3,17 @@
 vLLM's own API key covers /v1 and leaves other paths on the same port open.
 This proxy is the only process bound to a published port. It checks the same
 bearer token and forwards only /v1 to vLLM on localhost.
+
+Completions are forwarded as chunked bytes. Reading the whole upstream body
+and then setting Content-Length made the website wait for the finished answer
+and paint it in one shot.
 """
 
 from __future__ import annotations
 
 import hmac
 import os
+import socket
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib import error as urlerror
 from urllib import request as urlrequest
@@ -44,6 +49,18 @@ def make_proxy_handler(upstream: str, api_key: str):
         def _reject(self, status: int, message: str) -> None:
             self._send(status, f'{{"error":"{message}"}}'.encode(), "application/json")
 
+        def _write_chunk(self, payload: bytes) -> None:
+            if not payload:
+                return
+            self.wfile.write(f"{len(payload):X}\r\n".encode("ascii"))
+            self.wfile.write(payload)
+            self.wfile.write(b"\r\n")
+            self.wfile.flush()
+
+        def _finish_chunks(self) -> None:
+            self.wfile.write(b"0\r\n\r\n")
+            self.wfile.flush()
+
         def _forward(self) -> None:
             path = self.path.split("?", 1)[0]
             if path != "/v1" and not path.startswith("/v1/"):
@@ -60,14 +77,38 @@ def make_proxy_handler(upstream: str, api_key: str):
                 req.add_header("Content-Type", content_type)
             req.add_header("Authorization", f"Bearer {api_key}")
             try:
-                with urlrequest.urlopen(req, timeout=180) as resp:
-                    body = resp.read()
-                    self._send(resp.status, body, resp.headers.get("Content-Type") or "application/json")
+                upstream_resp = urlrequest.urlopen(req, timeout=180)
             except urlerror.HTTPError as exc:
                 body = exc.read()
                 self._send(exc.code, body, exc.headers.get("Content-Type") or "application/json")
+                return
             except urlerror.URLError:
                 self._reject(502, "model unavailable")
+                return
+            try:
+                try:
+                    self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                except OSError:
+                    pass
+                self.send_response(upstream_resp.status)
+                self.send_header(
+                    "Content-Type",
+                    upstream_resp.headers.get("Content-Type") or "application/json",
+                )
+                self.send_header("Cache-Control", "no-cache, no-transform")
+                self.send_header("X-Accel-Buffering", "no")
+                self.send_header("Transfer-Encoding", "chunked")
+                self.end_headers()
+                while True:
+                    # read() waits until it fills the size. read1() returns the
+                    # next chunk vLLM already sent, so tokens leave immediately.
+                    piece = upstream_resp.read1(8192)
+                    if not piece:
+                        break
+                    self._write_chunk(piece)
+                self._finish_chunks()
+            finally:
+                upstream_resp.close()
 
         def do_GET(self):  # noqa: N802
             self._forward()
