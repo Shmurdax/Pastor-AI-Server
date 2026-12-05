@@ -189,7 +189,17 @@ def _env(name: str, default: str = "") -> str:
     return (os.getenv(name) or default).strip()
 
 
+def _load_workspace_env() -> None:
+    try:
+        from pastor_ai.workspace_env import load_workspace_env
+
+        load_workspace_env()
+    except Exception:
+        return
+
+
 def vllm_base_url() -> str:
+    _load_workspace_env()
     endpoint_id = _env("RUNPOD_VLLM_ENDPOINT_ID")
     if endpoint_id:
         return f"https://api.runpod.ai/v2/{endpoint_id}/openai/v1"
@@ -200,6 +210,7 @@ def vllm_base_url() -> str:
 
 
 def vllm_api_key() -> str:
+    _load_workspace_env()
     for name in ("VLLM_API_KEY", "RUNPOD_API_KEY"):
         value = _env(name)
         if value and value.lower() not in {"not-needed", "empty", "paste_here"}:

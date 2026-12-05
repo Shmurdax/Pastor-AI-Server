@@ -316,6 +316,14 @@ if [[ "${NEED_VLLM_START:-0}" == "1" ]]; then
     ENFORCE_EAGER="--enforce-eager"
   fi
   log "vLLM using ${BASE_MODEL} as '${SERVED_NAME}' (no LoRA) util=${GPU_UTIL}"
+  VLLM_PUBLISH_KEY="${VLLM_API_KEY:-}"
+  if [[ -z "$VLLM_PUBLISH_KEY" || "$VLLM_PUBLISH_KEY" == "not-needed" || "$VLLM_PUBLISH_KEY" == "empty" ]]; then
+    VLLM_PUBLISH_KEY="${RUNPOD_API_KEY:-}"
+  fi
+  if [[ -z "$VLLM_PUBLISH_KEY" || "$VLLM_PUBLISH_KEY" == "not-needed" || "$VLLM_PUBLISH_KEY" == "empty" ]]; then
+    die "Refusing to start vLLM without VLLM_API_KEY"
+  fi
+  GPU_API_PROXY_PORT="${GPU_API_PROXY_PORT:-8013}"
   screen -dmS vllm bash -c "
     source '${VENV_DIR}/bin/activate' &&
     ${CUDA_DEV_EXPORT}
@@ -324,6 +332,7 @@ if [[ "${NEED_VLLM_START:-0}" == "1" ]]; then
     export HF_HOME='${HF_HOME:-$WS/hf_cache}' &&
     export HUGGING_FACE_HUB_TOKEN='${HF_TOK}' &&
     export HF_TOKEN='${HF_TOK}' &&
+    export VLLM_API_KEY='${VLLM_PUBLISH_KEY}' &&
     export HF_HUB_ENABLE_HF_TRANSFER=0 &&
     export FLASHINFER_DISABLE_VERSION_CHECK=1 &&
     unset VLLM_USE_V2_MODEL_RUNNER &&
@@ -335,9 +344,22 @@ if [[ "${NEED_VLLM_START:-0}" == "1" ]]; then
       --max-model-len ${MAX_LEN} \
       --gpu-memory-utilization ${GPU_UTIL} \
       --trust-remote-code \
+      --api-key '${VLLM_PUBLISH_KEY}' \
       ${ENFORCE_EAGER} \
       >> '${LOG_DIR}/vllm.log' 2>&1
   "
+  # Published port. vLLM stays on localhost because --api-key does not cover every path.
+  stop_screen gpu-api-proxy
+  screen -dmS gpu-api-proxy bash -c "
+    source '${VENV_DIR}/bin/activate' &&
+    cd '${APP_DIR}' &&
+    export VLLM_API_KEY='${VLLM_PUBLISH_KEY}' &&
+    export VLLM_UPSTREAM='http://127.0.0.1:${VLLM_PORT}' &&
+    export GPU_API_PROXY_HOST='0.0.0.0' &&
+    export GPU_API_PROXY_PORT='${GPU_API_PROXY_PORT}' &&
+    exec python -m core.gpu_api_proxy >> '${LOG_DIR}/gpu_api_proxy.log' 2>&1
+  "
+  log "Model API proxy on :${GPU_API_PROXY_PORT} (vLLM stays on localhost:${VLLM_PORT})"
   log "vLLM starting on :${VLLM_PORT} (first load downloads model — check ${LOG_DIR}/vllm.log)"
   if [[ "$GPU_SEARCH_SIDECAR" == "1" ]]; then
     if ! wait_vllm_ready; then
@@ -372,8 +394,9 @@ if [[ "$GPU_SEARCH_SIDECAR" == "1" ]]; then
       export HF_HOME='${HF_HOME:-$WS/hf_cache}' &&
       export HUGGING_FACE_HUB_TOKEN='${HUGGING_FACE_HUB_TOKEN:-${HF_TOKEN:-}}' &&
       export HF_TOKEN='${HUGGING_FACE_HUB_TOKEN:-${HF_TOKEN:-}}' &&
+      export VLLM_API_KEY='${VLLM_API_KEY:-${RUNPOD_API_KEY:-}}' &&
       export PYTHONUNBUFFERED=1 &&
-      exec python -u manage.py run_search_sidecar --host 127.0.0.1 --port ${SEARCH_SIDECAR_PORT} \
+      exec python -u manage.py run_search_sidecar --host 0.0.0.0 --port ${SEARCH_SIDECAR_PORT} \
         >> '${LOG_DIR}/search_sidecar.log' 2>&1
     "
     log "Sermon search sidecar starting on :${SEARCH_SIDECAR_PORT}"

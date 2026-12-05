@@ -7,6 +7,7 @@ models live in one process started by ``run_search_sidecar``.
 
 from __future__ import annotations
 
+import hmac
 import json
 import logging
 import os
@@ -34,11 +35,25 @@ def sidecar_url(env: Optional[dict] = None) -> str:
 
 
 def _runpod_api_key() -> str:
-    for name in ("RUNPOD_API_KEY", "VLLM_API_KEY"):
+    for name in ("VLLM_API_KEY", "RUNPOD_API_KEY"):
         value = (os.getenv(name) or "").strip()
         if value and value.lower() not in {"not-needed", "empty", "paste_here"}:
             return value
     return ""
+
+
+def _bearer_matches(header: str | None) -> bool:
+    """Require the website's key once one is configured.
+
+    A process with no key still answers, so local tests and a private
+    localhost sidecar keep working. start.sh will not publish the port
+    unless a key is set.
+    """
+    expected = _runpod_api_key()
+    if not expected:
+        return True
+    presented = header or ""
+    return hmac.compare_digest(presented, f"Bearer {expected}")
 
 
 def _runpod_runsync(url: str, payload: dict, timeout: float) -> dict:
@@ -83,10 +98,14 @@ def _post_json(url: str, payload: dict, timeout: float) -> dict:
     if "api.runpod.ai/v2/" in url:
         return _runpod_runsync(url, payload, timeout)
     data = json.dumps(payload).encode("utf-8")
+    headers = {"Content-Type": "application/json", "Accept": "application/json"}
+    key = _runpod_api_key()
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
     req = urlrequest.Request(
         url,
         data=data,
-        headers={"Content-Type": "application/json", "Accept": "application/json"},
+        headers=headers,
         method="POST",
     )
     try:
@@ -274,6 +293,11 @@ def make_handler(encode: EncodeFn, predict: PredictFn):
 
         def do_POST(self):  # noqa: N802
             path = self.path.split("?", 1)[0]
+            if path in {"/embed", "/rerank"} and not _bearer_matches(
+                self.headers.get("Authorization")
+            ):
+                self._send(401, {"error": "unauthorized"})
+                return
             length = int(self.headers.get("Content-Length") or "0")
             raw = self.rfile.read(length) if length else b""
             try:
