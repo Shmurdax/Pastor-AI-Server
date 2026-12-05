@@ -70,6 +70,7 @@ def _runpod_runsync(url: str, payload: dict, timeout: float) -> dict:
             "Content-Type": "application/json",
             "Accept": "application/json",
             "Authorization": f"Bearer {key}",
+            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
         },
         method="POST",
     )
@@ -98,7 +99,7 @@ def _post_json(url: str, payload: dict, timeout: float) -> dict:
     if "api.runpod.ai/v2/" in url:
         return _runpod_runsync(url, payload, timeout)
     data = json.dumps(payload).encode("utf-8")
-    headers = {"Content-Type": "application/json", "Accept": "application/json"}
+    headers = {"Content-Type": "application/json", "Accept": "application/json", "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"}
     key = _runpod_api_key()
     if key:
         headers["Authorization"] = f"Bearer {key}"
