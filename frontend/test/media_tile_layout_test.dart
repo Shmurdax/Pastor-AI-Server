@@ -43,6 +43,7 @@ Map<String, dynamic> _videoJson({
   required String vimeoId,
   required String title,
   String accessTier = 'premium',
+  String publishedAt = '2026-08-12T22:34:00Z',
 }) {
   return {
     'id': id,
@@ -50,7 +51,7 @@ Map<String, dynamic> _videoJson({
     'privacy_hash': 'abc123',
     'title': title,
     'description': 'Walk through the Word',
-    'published_at': '2026-08-12T22:34:00Z',
+    'published_at': publishedAt,
     'duration_seconds': 600,
     'duration_label': '10:00',
     'thumbnail_url': '',
@@ -209,5 +210,118 @@ void main() {
     expect(capturedAuth.first, 'Token subscriber-token');
     expect(find.text('Copy of January 4'), findsOneWidget);
     expect(find.text('Welcome to Media'), findsNothing);
+  });
+
+  testWidgets('month filter keeps that month from every year', (tester) async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    GoogleFonts.config.allowRuntimeFetching = false;
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1100, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final auth = AuthController(restoreSession: false);
+    auth.token = 'subscriber-token';
+    auth.sessionReady = true;
+    auth.user = const AuthUser(
+      id: '9',
+      email: 'sub@test.com',
+      name: 'Subscriber',
+      isPremium: true,
+      subscriptionStatus: 'active',
+    );
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AuthController>.value(value: auth),
+          ChangeNotifierProvider(create: (_) => LocaleController()),
+        ],
+        child: MaterialApp(
+          home: MediaLibraryScreen(
+            apiService: _mediaApi(
+              token: 'subscriber-token',
+              results: [
+                _videoJson(
+                  id: 1,
+                  vimeoId: 'feb-2024',
+                  title: 'February 2024',
+                  publishedAt: '2024-02-10T15:00:00Z',
+                ),
+                _videoJson(
+                  id: 2,
+                  vimeoId: 'feb-2025',
+                  title: 'February 2025',
+                  publishedAt: '2025-02-03T15:00:00Z',
+                ),
+                _videoJson(
+                  id: 3,
+                  vimeoId: 'mar-2025',
+                  title: 'March 2025',
+                  publishedAt: '2025-03-12T15:00:00Z',
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('February 2024'), findsOneWidget);
+    expect(find.text('February 2025'), findsOneWidget);
+    expect(find.text('March 2025'), findsOneWidget);
+
+    await tester.tap(find.text('Filters'));
+    await tester.pumpAndSettle();
+    expect(find.text('Year'), findsOneWidget);
+    expect(find.text('Month'), findsOneWidget);
+    await tester.tap(find.text('Any month'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('February').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('February 2024'), findsOneWidget);
+    expect(find.text('February 2025'), findsOneWidget);
+    expect(find.text('March 2025'), findsNothing);
+    expect(find.text('2 shown'), findsOneWidget);
+
+    await tester.tap(find.text('Filters'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Any year'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('2025').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('February 2025'), findsOneWidget);
+    expect(find.text('February 2024'), findsNothing);
+    expect(find.text('March 2025'), findsNothing);
+    expect(find.text('1 shown'), findsOneWidget);
+
+    await tester.tap(
+      find.descendant(
+        of: find.widgetWithText(InputChip, 'February'),
+        matching: find.byIcon(Icons.close),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('February 2025'), findsOneWidget);
+    expect(find.text('March 2025'), findsOneWidget);
+    expect(find.text('February 2024'), findsNothing);
+    expect(find.text('2 shown'), findsOneWidget);
+
+    await tester.tap(find.text('Clear filters'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('February 2024'), findsOneWidget);
+    expect(find.text('February 2025'), findsOneWidget);
+    expect(find.text('March 2025'), findsOneWidget);
+    expect(find.text('3 shown'), findsOneWidget);
   });
 }
