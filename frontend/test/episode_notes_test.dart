@@ -266,6 +266,7 @@ void main() {
     expect(find.text('Topic'), findsNothing);
     expect(find.text('#TheNameOfTheLord'), findsNothing);
     expect(find.text('Year'), findsOneWidget);
+    expect(find.text('Month'), findsOneWidget);
     await tester.tap(find.text('Apply'));
     await tester.pump();
     await tester.pump();
