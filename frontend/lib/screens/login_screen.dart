@@ -332,6 +332,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   StreamSubscription<GoogleSignInAuthenticationEvent>? _googleSub;
   bool _handlingGoogle = false;
   bool _googleReady = false;
+  bool _submitting = false;
 
   @override
   void initState() {
@@ -394,16 +395,22 @@ class _RegisterScreenState extends State<RegisterScreen> {
   }
 
   Future<void> _submit() async {
+    if (_submitting) return;
     if (!_formKey.currentState!.validate()) return;
+    _submitting = true;
     final auth = context.read<AuthController>();
     auth.clearError();
-    final ok = await auth.register(
-      name: _nameController.text.trim(),
-      email: _emailController.text.trim(),
-      password: _passwordController.text,
-    );
-    if (!mounted) return;
-    if (ok) Navigator.of(context).pop(true);
+    try {
+      final ok = await auth.register(
+        name: _nameController.text.trim(),
+        email: _emailController.text.trim(),
+        password: _passwordController.text,
+      );
+      if (!mounted) return;
+      if (ok) Navigator.of(context).pop(true);
+    } finally {
+      _submitting = false;
+    }
   }
 
   Future<void> _googleSignIn() async {
@@ -531,7 +538,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   ),
                   const SizedBox(height: 24),
                   FilledButton(
-                    onPressed: auth.isLoading ? null : _submit,
+                    onPressed: auth.isLoading || _submitting ? null : _submit,
                     style: FilledButton.styleFrom(
                       backgroundColor: _navy,
                       foregroundColor: Colors.white,

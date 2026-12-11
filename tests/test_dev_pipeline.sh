@@ -67,6 +67,25 @@ github="$(isolate_env_get "$DIR/tokens.env" "GITHUB_TOKEN")"
 [[ -z "$github" ]] || fail "GITHUB_TOKEN must be cleared from tokens.env"
 grep -q 'STRIPE_SECRET_KEY cleared' "$DIR/isolation_report" || fail "report should say stripe was cleared"
 
+printf '%s\n' \
+  'DJANGO_SUPERUSER_PASSWORD=dev-only-secret' \
+  'GMAIL_SANDBOX_SENDERS=sandbox@example.test' \
+  'GMAIL_SENDER=sandbox@example.test' \
+  'GMAIL_SERVICE_ACCOUNT_JSON=sandbox-json' \
+  > "$DIR/tokens.test.env"
+isolate_apply "$DIR" >/dev/null
+sandbox="$(isolate_env_get "$DIR/config.env" "GMAIL_SANDBOX_SENDERS")"
+[[ "$sandbox" == "sandbox@example.test" ]] || fail "sandbox sender list must reach config.env, got $sandbox"
+sender="$(isolate_env_get "$DIR/config.env" "GMAIL_SENDER")"
+[[ "$sender" == "sandbox@example.test" ]] || fail "sandbox GMAIL_SENDER must be kept, got $sender"
+# start.sh must reload config.env after isolation, or the gunicorn command
+# expands the pre-isolate shell and drops the mailbox just written.
+awk '
+  /isolate_dev_env\.sh/ { seen = 1 }
+  seen && /pastor_load_env_file "\$CONFIG_ENV"/ { ok = 1 }
+  END { exit ok ? 0 : 1 }
+' "$ROOT/start.sh" || fail "start.sh must reload config.env after isolate_dev_env.sh"
+
 # --- sync direction ---
 if sync_assert_direction master master 127.0.0.1 http://127.0.0.1:6333 2>/dev/null; then
   fail "sync must refuse a master destination"

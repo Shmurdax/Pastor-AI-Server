@@ -68,6 +68,54 @@ class AuthCsrfSessionTests(TestCase):
         self.assertEqual(res.data["user"]["email"], "new.user@example.com")
         self.assertFalse(res.data["user"]["email_verified"])
 
+    def test_weak_password_names_the_rule(self):
+        res = APIClient().post(
+            "/api/auth/register/",
+            {
+                "name": "New User",
+                "email": "weak.pass@example.com",
+                "password": "password",
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, 400, res.data)
+        self.assertIn("too common", res.data["detail"].lower())
+        self.assertFalse(User.objects.filter(username="weak.pass@example.com").exists())
+
+    def test_duplicate_email_with_wrong_password_says_sign_in(self):
+        res = APIClient().post(
+            "/api/auth/register/",
+            {
+                "name": "Member",
+                "email": "member@church.org",
+                "password": "BrandNewPass123!",
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, 400, res.data)
+        self.assertIn("Sign in", res.data["detail"])
+        self.assertEqual(User.objects.filter(username="member@church.org").count(), 1)
+
+    def test_duplicate_email_with_same_password_signs_in(self):
+        client = APIClient()
+        res = client.post(
+            "/api/auth/register/",
+            {
+                "name": "Member",
+                "email": "Member@Church.org",
+                "password": "MemberPass123!",
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(res.data["user"]["email"], "member@church.org")
+        self.assertEqual(User.objects.filter(username="member@church.org").count(), 1)
+        me = client.get(
+            "/api/auth/me/",
+            HTTP_AUTHORIZATION=f"Token {res.data['token']}",
+        )
+        self.assertEqual(me.status_code, 200, me.data)
+
     def test_login_with_session_cookie_without_csrf(self):
         client = APIClient(enforce_csrf_checks=True)
         self.assertTrue(client.login(username="member@church.org", password="MemberPass123!"))
@@ -1512,8 +1560,15 @@ class EmailVerificationTests(TestCase):
         ):
             with patch("api.email_verification.gmail_is_configured", return_value=False):
                 res = self.client.post("/api/auth/send-email-code/", {}, format="json")
+                again = self.client.post("/api/auth/send-email-code/", {}, format="json")
         self.assertEqual(res.status_code, 503, res.data)
+        self.assertIn("not set up to send email", res.data["detail"])
         self.assertNotIn("debug_code", res.data)
+        self.assertEqual(again.status_code, 503, again.data)
+        self.assertNotIn("wait", again.data["detail"].lower())
+        from api.models import EmailVerificationCode
+
+        self.assertEqual(EmailVerificationCode.objects.filter(user=self.user).count(), 0)
 
     def test_register_sends_no_code_until_verify_endpoint(self):
         from django.core import mail
