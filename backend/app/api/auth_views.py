@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
+from django.db import IntegrityError, transaction
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token as google_id_token
 from rest_framework import permissions, status
@@ -36,6 +37,46 @@ from .serializers import (
 )
 
 
+def _error_text(errors) -> str:
+    """First human-readable DRF validation message."""
+    if isinstance(errors, dict):
+        for value in errors.values():
+            text = _error_text(value)
+            if text:
+                return text
+        return ""
+    if isinstance(errors, (list, tuple)):
+        for item in errors:
+            text = _error_text(item)
+            if text:
+                return text
+        return ""
+    return str(errors or "").strip()
+
+
+def _duplicate_email_only(errors) -> bool:
+    if not isinstance(errors, dict) or set(errors) != {"email"}:
+        return False
+    return "already exists" in _error_text(errors).lower()
+
+
+def _matching_account(data):
+    """Return the existing user when this signup attempt knows their password."""
+    if not hasattr(data, "get"):
+        return None
+    email = str(data.get("email") or "").lower().strip()
+    password = str(data.get("password") or "")
+    if not email or not password:
+        return None
+    user = User.objects.filter(username=email).first()
+    if user is None or not user.check_password(password):
+        return None
+    return user
+
+
+_SIGN_IN_INSTEAD = "An account with this email already exists. Sign in to continue."
+
+
 class RegisterView(APIView):
     # Flutter web POSTs JSON without an X-CSRFToken. Default SessionAuthentication
     # would 403 whenever a Django session cookie is present (e.g. staff admin login).
@@ -44,13 +85,37 @@ class RegisterView(APIView):
 
     def post(self, request):
         serializer = RegisterSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        user = serializer.save()
+        created = False
+        if serializer.is_valid():
+            try:
+                with transaction.atomic():
+                    user = serializer.save()
+                created = True
+            except IntegrityError:
+                # Two submits passed the "email is free" check together.
+                user = _matching_account(request.data)
+                if user is None:
+                    return Response(
+                        {"detail": _SIGN_IN_INSTEAD},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+        else:
+            user = (
+                _matching_account(request.data)
+                if _duplicate_email_only(serializer.errors)
+                else None
+            )
+            if user is None:
+                detail = _error_text(serializer.errors) or "Could not create the account."
+                if "already exists" in detail.lower():
+                    detail = _SIGN_IN_INSTEAD
+                return Response({"detail": detail}, status=status.HTTP_400_BAD_REQUEST)
         token, _ = Token.objects.get_or_create(user=user)
-        dump_persistent_postgres()
+        if created:
+            dump_persistent_postgres()
         return Response(
             {"token": token.key, "user": UserSerializer(user).data},
-            status=status.HTTP_201_CREATED,
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
         )
 
 

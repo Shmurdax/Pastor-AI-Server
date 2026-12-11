@@ -125,6 +125,29 @@ class AuthResult {
   final AuthUser user;
 }
 
+/// First human-readable message from a DRF error body.
+///
+/// Register validation is `{"password": ["This password is too common."]}`,
+/// not `{"detail": "..."}`. Reading only `detail` hid that and showed
+/// "Invalid email or password." for every rejected signup.
+String? authErrorDetail(Map<String, dynamic>? body) {
+  if (body == null) return null;
+  final detail = body['detail'];
+  if (detail is String && detail.trim().isNotEmpty) return detail.trim();
+  if (detail is List && detail.isNotEmpty) {
+    final first = detail.first?.toString().trim() ?? '';
+    if (first.isNotEmpty) return first;
+  }
+  for (final value in body.values) {
+    if (value is List && value.isNotEmpty) {
+      final first = value.first?.toString().trim() ?? '';
+      if (first.isNotEmpty) return first;
+    }
+    if (value is String && value.trim().isNotEmpty) return value.trim();
+  }
+  return null;
+}
+
 class AuthException implements Exception {
   AuthException(this.message);
   final String message;
@@ -501,16 +524,8 @@ class AuthService {
   }
 
   String _authErrorMessage(http.Response res, {required String fallback}) {
-    final body = _tryDecode(res.body);
-    final detail = body?['detail'];
-    if (detail is String && detail.isNotEmpty) return detail;
-    if (body != null) {
-      for (final entry in body.entries) {
-        final value = entry.value;
-        if (value is List && value.isNotEmpty) return '${value.first}';
-        if (value is String && value.isNotEmpty) return value;
-      }
-    }
+    final detail = authErrorDetail(_tryDecode(res.body));
+    if (detail != null) return detail;
     if (res.statusCode == 401) return 'Session expired. Please sign in again.';
     return '$fallback (${res.statusCode}).';
   }
@@ -557,16 +572,15 @@ class AuthService {
     if (res.statusCode == 401 || res.statusCode == 400 || res.statusCode == 503) {
       final body = _tryDecode(res.body);
       throw AuthException(
-        body?['detail'] as String? ??
+        authErrorDetail(body) ??
             (res.statusCode == 503
                 ? 'Google Sign-In is not configured on the server.'
                 : 'Invalid email or password.'),
       );
     }
     if (res.statusCode < 200 || res.statusCode >= 300) {
-      final body = _tryDecode(res.body);
-      final detail = body?['detail'];
-      if (detail is String && detail.isNotEmpty) {
+      final detail = authErrorDetail(_tryDecode(res.body));
+      if (detail != null) {
         throw AuthException(detail);
       }
       throw AuthException('Authentication failed (${res.statusCode}).');

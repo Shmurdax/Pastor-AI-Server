@@ -28,6 +28,10 @@ logger = logging.getLogger(__name__)
 
 CODE_TTL = timedelta(minutes=10)
 RESEND_COOLDOWN = timedelta(seconds=45)
+MAIL_NOT_CONFIGURED = (
+    "This server is not set up to send email, so the verification code could not be sent."
+)
+SEND_FAILED = "We could not send the verification email. Please try again in a moment."
 MAX_ATTEMPTS = 5
 MAX_SENDS_PER_HOUR = 8
 _send_locks: dict[int, threading.Lock] = {}
@@ -121,17 +125,16 @@ def _reserve_verification_code(user, *, force: bool) -> str:
         return code
 
 
-def issue_and_send_verification_code(user, *, force: bool = False) -> IssuedVerificationCode:
-    """Create a fresh code and email it through Gmail (or SMTP in tests)."""
-    profile = getattr(user, "profile", None)
-    if profile is None:
-        profile, _ = Profile.objects.get_or_create(user=user)
-    if profile.email_verified:
-        return IssuedVerificationCode("", emailed=True)
+def _discard_unsent_code(user, code: str) -> None:
+    """Drop a code that never left the process so it does not start the cooldown."""
+    EmailVerificationCode.objects.filter(
+        user=user,
+        code_hash=_hash_code(user.id, code),
+        consumed_at__isnull=True,
+    ).delete()
 
-    with _user_send_lock(user.pk):
-        code = _reserve_verification_code(user, force=force)
 
+def _deliver_verification_email(user, code: str) -> None:
     name = user.get_full_name() or user.email
     subject = "Your Nordin's AI verification code"
     body = (
@@ -141,34 +144,47 @@ def issue_and_send_verification_code(user, *, force: bool = False) -> IssuedVeri
         "This code expires in 10 minutes. After you verify, you can continue to payment.\n"
         "If you did not create an account, you can ignore this email.\n"
     )
-    send_error = (
-        "We could not send the verification email. Please try again in a moment."
-    )
-    try:
-        if gmail_is_configured():
-            send_via_gmail_api(to_email=user.email, subject=subject, body=body)
-        elif _django_mail_delivers():
-            send_mail(
-                subject,
-                body,
-                _from_email(),
-                [user.email],
-                fail_silently=False,
-            )
-        else:
-            logger.error(
-                "Gmail is not configured; verification email not sent to %s",
-                user.email,
-            )
-            raise EmailVerificationError(send_error, status=503)
-    except EmailVerificationError:
-        raise
-    except GmailSendError:
-        logger.exception("Gmail API failed to send verification email to %s", user.email)
-        raise EmailVerificationError(send_error, status=503) from None
-    except Exception:
-        logger.exception("Failed to send verification email to %s", user.email)
-        raise EmailVerificationError(send_error, status=503) from None
+    if gmail_is_configured():
+        send_via_gmail_api(to_email=user.email, subject=subject, body=body)
+        return
+    if _django_mail_delivers():
+        send_mail(
+            subject,
+            body,
+            _from_email(),
+            [user.email],
+            fail_silently=False,
+        )
+        return
+    logger.error("Gmail is not configured; verification email not sent to %s", user.email)
+    raise EmailVerificationError(MAIL_NOT_CONFIGURED, status=503)
+
+
+def issue_and_send_verification_code(user, *, force: bool = False) -> IssuedVerificationCode:
+    """Create a fresh code and email it through Gmail (or SMTP in tests)."""
+    profile = getattr(user, "profile", None)
+    if profile is None:
+        profile, _ = Profile.objects.get_or_create(user=user)
+    if profile.email_verified:
+        return IssuedVerificationCode("", emailed=True)
+
+    # Hold the lock through the send. A failed delivery deletes its code, and a
+    # second request waiting on the lock can try again instead of hitting 429.
+    with _user_send_lock(user.pk):
+        code = _reserve_verification_code(user, force=force)
+        try:
+            _deliver_verification_email(user, code)
+        except EmailVerificationError:
+            _discard_unsent_code(user, code)
+            raise
+        except GmailSendError:
+            logger.exception("Gmail API failed to send verification email to %s", user.email)
+            _discard_unsent_code(user, code)
+            raise EmailVerificationError(SEND_FAILED, status=503) from None
+        except Exception:
+            logger.exception("Failed to send verification email to %s", user.email)
+            _discard_unsent_code(user, code)
+            raise EmailVerificationError(SEND_FAILED, status=503) from None
     logger.info(
         "Sent email verification code to %s via %s",
         user.email,

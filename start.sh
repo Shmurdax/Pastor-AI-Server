@@ -442,6 +442,11 @@ if declare -F pastor_git_channel >/dev/null 2>&1; then
   _pastor_channel="$(pastor_git_channel "$WS")"
   if [[ "$_pastor_channel" == "development" || "$_pastor_channel" == "response_testing" ]]; then
     bash "$SCRIPT_DIR/scripts/isolate_dev_env.sh"
+    # Isolation rewrites config.env after this shell already loaded it.
+    # The gunicorn command below expands those shell variables, so without a
+    # reload the sandbox mailbox just written to the file is replaced by the
+    # empty pre-isolate value.
+    pastor_load_env_file "$CONFIG_ENV"
   fi
 fi
 
