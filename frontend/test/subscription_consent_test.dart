@@ -58,6 +58,16 @@ void main() {
     );
   });
 
+  test('promo hint is monthly only and does not name a code', () {
+    final hint = monthlyPromoCheckoutHint(BillingPeriod.monthly);
+    expect(hint, isNotNull);
+    expect(hint, contains('Enter it in the Stripe form'));
+    expect(hint, contains(r'$0'));
+    expect(hint, contains(r'$15/month'));
+    expect(hint, isNot(contains('CHRISTMAS')));
+    expect(monthlyPromoCheckoutHint(BillingPeriod.yearly), isNull);
+  });
+
   testWidgets('monthly checkout keeps subscribe disabled until consent is checked', (
     tester,
   ) async {
@@ -82,6 +92,7 @@ void main() {
       find.text(subscriptionConsentLabel(BillingPeriod.yearly)),
       findsNothing,
     );
+    expect(find.textContaining('Have a promo code?'), findsNothing);
 
     final subscribeFinder = find.widgetWithText(
       FilledButton,
@@ -134,5 +145,6 @@ void main() {
     expect(tester.widget<FilledButton>(subscribeFinder).onPressed, isNull);
     expect(find.textContaining('Save ${yearlyBillingDiscountPercent()}%'), findsWidgets);
     expect(find.text(yearlyBillingDiscountVsMonthlyLabel()), findsOneWidget);
+    expect(find.textContaining('Have a promo code?'), findsNothing);
   });
 }

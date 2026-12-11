@@ -38,6 +38,14 @@ String subscriptionConsentLabel(BillingPeriod period) => period == BillingPeriod
     ? 'I acknowledge I am subscribing to a yearly Premium plan (\$150/year) that renews until I cancel.'
     : 'I acknowledge I am subscribing to a monthly Premium plan (\$15/month) that renews until I cancel.';
 
+/// Shown on real monthly checkout. The code itself is entered in Stripe.
+String? monthlyPromoCheckoutHint(BillingPeriod period) {
+  if (period != BillingPeriod.monthly) return null;
+  return 'Have a promo code? Enter it in the Stripe form. '
+      'A code can make the first charge \$0. '
+      'The plan then renews at \$15/month until you cancel.';
+}
+
 /// Required acknowledgment shown before monthly/yearly checkout can proceed.
 class SubscriptionConsentCheckbox extends StatelessWidget {
   const SubscriptionConsentCheckbox({
@@ -354,6 +362,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   Widget build(BuildContext context) {
     final isMobile = MediaQuery.of(context).size.width < 600;
     final auth = context.watch<AuthController>();
+    final promoHint = _mockCheckout
+        ? null
+        : monthlyPromoCheckoutHint(widget.billingPeriod);
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -428,6 +439,18 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                         color: Colors.black54,
                       ),
                     ),
+                    if (promoHint != null) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        promoHint,
+                        textAlign: TextAlign.center,
+                        style: GoogleFonts.figtree(
+                          fontSize: 13,
+                          height: 1.4,
+                          color: Colors.black54,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
