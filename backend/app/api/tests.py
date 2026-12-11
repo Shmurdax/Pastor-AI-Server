@@ -1220,7 +1220,7 @@ class SubscriptionConsentCopyTests(TestCase):
     BILLING_MOCK_CHECKOUT="false",
     STRIPE_SECRET_KEY="sk_test_consent",
     STRIPE_PUBLISHABLE_KEY="pk_test_consent",
-    STRIPE_PRICE_MONTHLY="",
+    STRIPE_PRICE_MONTHLY="price_month",
     STRIPE_PRICE_YEARLY="",
     PUBLIC_APP_URL="https://example.test",
 )
@@ -1253,6 +1253,8 @@ class CreateCheckoutSessionConsentTests(TestCase):
         self.assertEqual(res.status_code, 200, res.data)
         kwargs = create.call_args.kwargs
         self.assertEqual(kwargs["consent_collection"], {"terms_of_service": "required"})
+        self.assertTrue(kwargs["allow_promotion_codes"])
+        self.assertEqual(kwargs["line_items"], [{"price": "price_month", "quantity": 1}])
         message = kwargs["custom_text"]["terms_of_service_acceptance"]["message"]
         self.assertIn("monthly Premium plan", message)
         self.assertIn("$15/month", message)
@@ -1272,9 +1274,10 @@ class CreateCheckoutSessionConsentTests(TestCase):
                 format="json",
             )
         self.assertEqual(res.status_code, 200, res.data)
-        message = create.call_args.kwargs["custom_text"]["terms_of_service_acceptance"][
-            "message"
-        ]
+        kwargs = create.call_args.kwargs
+        self.assertNotIn("allow_promotion_codes", kwargs)
+        self.assertIn("price_data", kwargs["line_items"][0])
+        message = kwargs["custom_text"]["terms_of_service_acceptance"]["message"]
         self.assertIn("yearly Premium plan", message)
         self.assertIn("$150/year", message)
         self.assertIn("https://example.test/subscription-terms/", message)
@@ -1320,6 +1323,8 @@ class CreateCheckoutSessionConsentTests(TestCase):
         self.assertEqual(create.call_count, 2)
         second = create.call_args_list[1].kwargs
         self.assertNotIn("consent_collection", second)
+        self.assertTrue(second["allow_promotion_codes"])
+        self.assertEqual(second["line_items"], [{"price": "price_month", "quantity": 1}])
         self.assertIn("monthly Premium plan", second["custom_text"]["submit"]["message"])
         self.assertIn("https://example.test/subscription-terms/", second["custom_text"]["submit"]["message"])
 
@@ -1328,6 +1333,127 @@ class CreateCheckoutSessionConsentTests(TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertIn(b"$15 per month", res.content)
         self.assertIn(b"$150 per year", res.content)
+
+
+@override_settings(
+    BILLING_MOCK_CHECKOUT="false",
+    STRIPE_SECRET_KEY="sk_test_promo",
+    STRIPE_PUBLISHABLE_KEY="pk_test_promo",
+    STRIPE_PRICE_MONTHLY="",
+    STRIPE_PRICE_YEARLY="",
+    PUBLIC_APP_URL="https://example.test",
+)
+class CreateCheckoutSessionPromotionCodeTests(TestCase):
+    """Monthly checkout must use a stable Price so a Stripe coupon can apply."""
+
+    def setUp(self):
+        self.client = APIClient()
+        self.user = User.objects.create_user(
+            username="promo@church.org",
+            email="promo@church.org",
+            password="MemberPass123!",
+            first_name="Promo",
+            last_name="Member",
+        )
+        self.user.profile.stripe_customer_id = "cus_test_promo"
+        self.user.profile.save(update_fields=["stripe_customer_id"])
+        self.token = Token.objects.create(user=self.user).key
+
+    def test_monthly_without_configured_price_creates_catalog_price(self):
+        session = {"id": "cs_promo", "client_secret": "cs_secret"}
+        with (
+            patch(
+                "api.billing_views.stripe.Price.list",
+                return_value={"data": []},
+            ),
+            patch(
+                "api.billing_views.stripe.Product.create",
+                return_value={"id": "prod_month"},
+            ),
+            patch(
+                "api.billing_views.stripe.Price.create",
+                return_value={"id": "price_created_month"},
+            ) as price_create,
+            patch(
+                "api.billing_views.stripe.checkout.Session.create",
+                return_value=session,
+            ) as create,
+        ):
+            self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.token}")
+            res = self.client.post(
+                "/api/billing/create-checkout-session/",
+                {"billing_period": "monthly"},
+                format="json",
+            )
+
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(
+            price_create.call_args.kwargs["lookup_key"],
+            "pastor_ai_premium_monthly",
+        )
+        kwargs = create.call_args.kwargs
+        self.assertTrue(kwargs["allow_promotion_codes"])
+        self.assertEqual(
+            kwargs["line_items"],
+            [{"price": "price_created_month", "quantity": 1}],
+        )
+        self.assertNotIn("price_data", kwargs["line_items"][0])
+
+    def test_monthly_reuses_existing_catalog_price(self):
+        session = {"id": "cs_promo_existing", "client_secret": "cs_secret"}
+        with (
+            patch(
+                "api.billing_views.stripe.Price.list",
+                return_value={"data": [{"id": "price_existing_month"}]},
+            ),
+            patch("api.billing_views.stripe.Product.create") as product_create,
+            patch("api.billing_views.stripe.Price.create") as price_create,
+            patch(
+                "api.billing_views.stripe.checkout.Session.create",
+                return_value=session,
+            ) as create,
+        ):
+            self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.token}")
+            res = self.client.post(
+                "/api/billing/create-checkout-session/",
+                {"billing_period": "monthly"},
+                format="json",
+            )
+
+        self.assertEqual(res.status_code, 200, res.data)
+        product_create.assert_not_called()
+        price_create.assert_not_called()
+        self.assertEqual(
+            create.call_args.kwargs["line_items"],
+            [{"price": "price_existing_month", "quantity": 1}],
+        )
+
+    def test_missing_catalog_price_returns_400(self):
+        with (
+            patch(
+                "api.billing_views.stripe.Price.list",
+                return_value={"data": []},
+            ),
+            patch(
+                "api.billing_views.stripe.Product.create",
+                return_value={"id": "prod_month"},
+            ),
+            patch(
+                "api.billing_views.stripe.Price.create",
+                return_value={"id": ""},
+            ),
+            patch("api.billing_views.stripe.checkout.Session.create") as create,
+        ):
+            self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.token}")
+            res = self.client.post(
+                "/api/billing/create-checkout-session/",
+                {"billing_period": "monthly"},
+                format="json",
+            )
+
+        self.assertEqual(res.status_code, 400, res.data)
+        self.assertIn("Could not create a Stripe price", res.data["detail"])
+        create.assert_not_called()
 
 
 @override_settings(

@@ -142,7 +142,9 @@ def _line_item_for_period(period: str) -> dict:
     """Prefer configured Price IDs; otherwise create one-off price_data.
 
     Checkout Sessions accept ``price_data``. Subscription Schedules do not —
-    use :func:`_schedule_item_for_period` for plan changes.
+    use :func:`_schedule_item_for_period` for plan changes. Monthly checkout
+    uses :func:`_checkout_line_item_for_period` so a product-limited coupon
+    can match a stable Price.
     """
     period = (period or "monthly").lower()
     price_id = _configured_price_id(period)
@@ -158,6 +160,19 @@ def _line_item_for_period(period: str) -> dict:
         },
         "quantity": 1,
     }
+
+
+def _checkout_line_item_for_period(period: str) -> dict:
+    """Line item for a new Checkout Session.
+
+    Monthly sessions must reference the catalog Price. Inline ``price_data``
+    creates a new product each time, so a coupon limited to the monthly
+    Premium product never applies.
+    """
+    period = (period or "monthly").lower()
+    if period == Profile.BillingPeriod.MONTHLY:
+        return {"price": _price_id_for_period(period), "quantity": 1}
+    return _line_item_for_period(period)
 
 
 def _price_id_for_period(period: str) -> str:
@@ -803,7 +818,7 @@ class CreateCheckoutSessionView(_AuthenticatedBillingView):
                 "mode": "subscription",
                 "customer": customer_id,
                 "client_reference_id": str(request.user.id),
-                "line_items": [_line_item_for_period(period)],
+                "line_items": [_checkout_line_item_for_period(period)],
                 "return_url": return_url,
                 "metadata": {
                     "user_id": str(request.user.id),
@@ -817,6 +832,11 @@ class CreateCheckoutSessionView(_AuthenticatedBillingView):
                 },
                 **_checkout_consent_kwargs(period, app_url),
             }
+            # Customers enter the code in Embedded Checkout. The coupon and
+            # its expiration live in Stripe. Yearly stays closed so a
+            # 100%-off code cannot comp the annual plan.
+            if period == Profile.BillingPeriod.MONTHLY:
+                session_kwargs["allow_promotion_codes"] = True
             try:
                 session = stripe.checkout.Session.create(**session_kwargs)
             except stripe.error.InvalidRequestError as exc:
@@ -837,6 +857,8 @@ class CreateCheckoutSessionView(_AuthenticatedBillingView):
                     },
                 }
                 session = stripe.checkout.Session.create(**session_kwargs)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         except stripe.error.StripeError as exc:
             return _stripe_error_response(exc)
 
