@@ -1,13 +1,28 @@
-/// Month and year the media library year/month filters should use.
+/// Sermon date the media library uses for month/year filters and for
+/// newest/oldest order.
 ///
-/// Sermon titles such as "January 4" and "Copy of January 4" name the
-/// session. Vimeo `published_at` is the recording or upload timestamp, so a
-/// January 4 session can be stored as December 27.
-class MediaFilterDate {
-  const MediaFilterDate({required this.year, required this.month});
+/// Titles such as "January 4" and "Copy of January 4" name the session.
+/// Vimeo `published_at` is the recording or upload timestamp, so a January 4
+/// session can be stored as December 27.
+class MediaFilterDate implements Comparable<MediaFilterDate> {
+  const MediaFilterDate({
+    required this.year,
+    required this.month,
+    required this.day,
+  });
 
   final int year;
   final int month;
+  final int day;
+
+  @override
+  int compareTo(MediaFilterDate other) {
+    final byYear = year.compareTo(other.year);
+    if (byYear != 0) return byYear;
+    final byMonth = month.compareTo(other.month);
+    if (byMonth != 0) return byMonth;
+    return day.compareTo(other.day);
+  }
 }
 
 class SermonTitleDate {
@@ -72,19 +87,24 @@ SermonTitleDate? sermonTitleDate(String title) {
   return SermonTitleDate(month: month, day: day, year: year);
 }
 
-/// Filter key for one library video.
+/// Sermon date for one library video.
 ///
-/// A title with a month and day supplies the month. A year in the title
-/// supplies the year. Otherwise the year stays on [publishedAt], except when
-/// the title is January and the stored date is December: that session is the
-/// following January (recorded December 27, titled January 4).
+/// A title with a month and day supplies those. A year in the title supplies
+/// the year. Otherwise the year stays on [publishedAt], except when the title
+/// is January and the stored date is December: that session is the following
+/// January (recorded December 27, titled January 4). Titles with no sermon
+/// date keep the stored calendar day.
 MediaFilterDate mediaFilterDate({
   required String title,
   required DateTime publishedAt,
 }) {
   final parsed = sermonTitleDate(title);
   if (parsed == null) {
-    return MediaFilterDate(year: publishedAt.year, month: publishedAt.month);
+    return MediaFilterDate(
+      year: publishedAt.year,
+      month: publishedAt.month,
+      day: publishedAt.day,
+    );
   }
   var year = parsed.year ?? publishedAt.year;
   if (parsed.year == null &&
@@ -92,5 +112,19 @@ MediaFilterDate mediaFilterDate({
       publishedAt.month == DateTime.december) {
     year = publishedAt.year + 1;
   }
-  return MediaFilterDate(year: year, month: parsed.month);
+  return MediaFilterDate(year: year, month: parsed.month, day: parsed.day);
+}
+
+/// Negative when [a] is the earlier sermon. Same sermon dates fall back to
+/// the stored timestamps.
+int compareSermonChronology({
+  required String aTitle,
+  required DateTime aPublishedAt,
+  required String bTitle,
+  required DateTime bPublishedAt,
+}) {
+  final compared = mediaFilterDate(title: aTitle, publishedAt: aPublishedAt)
+      .compareTo(mediaFilterDate(title: bTitle, publishedAt: bPublishedAt));
+  if (compared != 0) return compared;
+  return aPublishedAt.compareTo(bPublishedAt);
 }

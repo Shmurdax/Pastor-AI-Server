@@ -420,4 +420,92 @@ void main() {
     expect(find.text('December 20'), findsNothing);
     expect(find.text('1 shown'), findsOneWidget);
   });
+
+  testWidgets('newest and oldest follow the day in the title', (tester) async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    GoogleFonts.config.allowRuntimeFetching = false;
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1100, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final auth = AuthController(restoreSession: false);
+    auth.token = 'subscriber-token';
+    auth.sessionReady = true;
+    auth.user = const AuthUser(
+      id: '9',
+      email: 'sub@test.com',
+      name: 'Subscriber',
+      isPremium: true,
+      subscriptionStatus: 'active',
+    );
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AuthController>.value(value: auth),
+          ChangeNotifierProvider(create: (_) => LocaleController()),
+        ],
+        child: MaterialApp(
+          home: MediaLibraryScreen(
+            apiService: _mediaApi(
+              token: 'subscriber-token',
+              results: [
+                _videoJson(
+                  id: 1,
+                  vimeoId: 'jan-1',
+                  title: 'January 1',
+                  publishedAt: '2026-03-01T18:00:00Z',
+                ),
+                _videoJson(
+                  id: 2,
+                  vimeoId: 'jan-2',
+                  title: 'January 2',
+                  publishedAt: '2025-12-20T18:00:00Z',
+                ),
+                _videoJson(
+                  id: 3,
+                  vimeoId: 'jan-10',
+                  title: 'January 10',
+                  publishedAt: '2026-01-05T18:00:00Z',
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expectReadingOrder(tester, ['January 10', 'January 2', 'January 1']);
+
+    await tester.tap(find.text('Newest first'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Oldest first').last);
+    await tester.pumpAndSettle();
+
+    expectReadingOrder(tester, ['January 1', 'January 2', 'January 10']);
+
+    await tester.tap(find.text('Oldest first'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Title A–Z').last);
+    await tester.pumpAndSettle();
+
+    expectReadingOrder(tester, ['January 1', 'January 10', 'January 2']);
+  });
+}
+
+void expectReadingOrder(WidgetTester tester, List<String> titles) {
+  for (var i = 0; i < titles.length - 1; i++) {
+    final before = tester.getRect(find.text(titles[i]));
+    final after = tester.getRect(find.text(titles[i + 1]));
+    final earlierRow = before.bottom <= after.top + 1;
+    final sameRow = (before.center.dy - after.center.dy).abs() < 40;
+    expect(
+      earlierRow || (sameRow && before.left < after.left),
+      isTrue,
+      reason: '${titles[i]} should precede ${titles[i + 1]}',
+    );
+  }
 }
