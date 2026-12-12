@@ -1,20 +1,22 @@
-"""Turn a Bible citation into search text from the King James wording.
+"""Turn a Bible citation into search text from Don's New King James verses.
 
-This is the same expansion Cottle Library uses: verse text plus a few
-passage names, searched alongside the question. The stored sermons stay
-Don Nordin's.
+A cited chapter and verse is read from the ingested NKJV in Qdrant, then
+searched alongside the question. A few passage names are added the same way
+Cottle expands a citation. The stored sermons stay Don Nordin's.
 """
 
 from __future__ import annotations
 
-import json
+import logging
+import os
 import re
 from functools import lru_cache
-from pathlib import Path
 
-_DATA = Path(__file__).resolve().parent / "data" / "en_kjv.json"
 _MAX_VERSES = 40
 _MAX_CHARS = 1600
+_VERSE_LINE = re.compile(r"^(\d{1,3})\s+(\S.*?)\s*$")
+
+logger = logging.getLogger(__name__)
 
 _BOOKS = (
     ("genesis", "gen", "ge", "gn"),
@@ -113,23 +115,6 @@ def _compile_ref() -> re.Pattern:
 _REF = _compile_ref()
 
 
-@lru_cache(maxsize=1)
-def _bible() -> dict[str, list[list[str]]]:
-    if not _DATA.is_file():
-        return {}
-    books: dict[str, list[list[str]]] = {}
-    for book in json.loads(_DATA.read_text(encoding="utf-8")):
-        chapters = book.get("chapters") or []
-        keys = {_canon(str(book.get("name") or "")), _canon(str(book.get("abbrev") or ""))}
-        keys.discard("")
-        canonical = next((_ALIAS[key] for key in keys if key in _ALIAS), None)
-        if canonical:
-            keys.add(canonical)
-        for key in keys:
-            books[key] = chapters
-    return books
-
-
 def _book_name(raw: str) -> str | None:
     name = _canon(raw)
     if name in _ALIAS:
@@ -172,14 +157,66 @@ def _labels(book: str, chapter: int, start: int, end: int) -> list[str]:
     return labels
 
 
+def _verse_lines(text: str) -> dict[int, str]:
+    found: dict[int, str] = {}
+    for raw in (text or "").splitlines():
+        match = _VERSE_LINE.match(raw.strip())
+        if not match:
+            continue
+        found[int(match.group(1))] = match.group(2).strip()
+    return found
+
+
+@lru_cache(maxsize=128)
+def _chapter_verses(book: str, chapter: int) -> dict[int, str]:
+    """New King James verses for one chapter, from the ingested Bible."""
+    from qdrant_client import QdrantClient
+    from qdrant_client.models import FieldCondition, Filter, MatchValue
+
+    from .bible_refs import canonical_book_key
+
+    stored_book = canonical_book_key(book)
+    query_filter = Filter(
+        must=[
+            FieldCondition(key="chunk_kind", match=MatchValue(value="bible_verse")),
+            FieldCondition(key="book", match=MatchValue(value=stored_book)),
+            FieldCondition(key="chapter", match=MatchValue(value=int(chapter))),
+        ]
+    )
+    try:
+        client = QdrantClient(
+            url=os.getenv("QDRANT_URL", "http://127.0.0.1:6333"),
+            timeout=15,
+        )
+        verses: dict[int, str] = {}
+        offset = None
+        while True:
+            points, offset = client.scroll(
+                collection_name=os.getenv("QDRANT_COLLECTION", "sermon_brain"),
+                scroll_filter=query_filter,
+                limit=64,
+                offset=offset,
+                with_payload=True,
+                with_vectors=False,
+            )
+            for point in points or []:
+                payload = getattr(point, "payload", None) or {}
+                verses.update(_verse_lines(str(payload.get("text") or "")))
+            if offset is None:
+                break
+        return verses
+    except Exception:
+        logger.warning("NKJV lookup failed for %s %s", book, chapter, exc_info=True)
+        return {}
+
+
 def _verses(book: str, chapter: int, start: int, end: int) -> list[str]:
-    chapters = _bible().get(book) or []
-    if chapter < 1 or chapter > len(chapters):
+    if chapter < 1:
         return []
-    verses = chapters[chapter - 1]
     start = max(1, start)
-    end = min(len(verses), end, start + _MAX_VERSES - 1)
-    return [str(verses[index - 1]) for index in range(start, end + 1) if verses[index - 1]]
+    end = min(end, start + _MAX_VERSES - 1)
+    chapter_verses = _chapter_verses(book, chapter)
+    return [chapter_verses[number] for number in range(start, end + 1) if chapter_verses.get(number)]
 
 
 def _display_book(book: str) -> str:
@@ -187,7 +224,7 @@ def _display_book(book: str) -> str:
 
 
 def cited_text(text: str) -> str:
-    """Numbered King James verses for citations in the question. Empty when there are none."""
+    """Numbered New King James verses for citations in the question. Empty when there are none."""
     blocks = []
     for book, chapter, start, end in references(text):
         verses = _verses(book, chapter, start, end)
