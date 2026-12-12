@@ -126,6 +126,26 @@ wait_vllm_ready() {
   return 1
 }
 
+# Poll until a worker answers. A fixed 3 second sleep let start.sh finish
+# while the RunPod proxy still showed "Waiting for service to respond".
+wait_django_port() {
+  local i
+  log "Waiting for Django on :${DJANGO_PORT}"
+  for i in $(seq 1 40); do
+    if curl -sf -o /dev/null --max-time 2 "http://127.0.0.1:${DJANGO_PORT}/"; then
+      log "Django on :${DJANGO_PORT}"
+      return 0
+    fi
+    if (( i % 5 == 0 )); then
+      log "Still waiting for :${DJANGO_PORT} ($((i * 2))s)"
+    fi
+    sleep 2
+  done
+  warn "Django did not answer on :${DJANGO_PORT} after 80s — last lines of ${LOG_DIR}/django.log:"
+  tail -n 40 "${LOG_DIR}/django.log" 2>/dev/null || true
+  return 1
+}
+
 echo ""
 echo "=== Pastor-AI start ==="
 echo "Workspace: $WS"
@@ -459,6 +479,18 @@ export VIDEO_INGESTION_JOBS_DIR="${VIDEO_INGESTION_JOBS_DIR:-$PERSIST_VIDEO_JOBS
 export VIDEO_INGESTION_CHUNKS_DIR="${VIDEO_INGESTION_CHUNKS_DIR:-$PERSIST_VIDEO_CHUNKS}"
 FRONTEND_BUILD_DIR="$(resolve_frontend_build_dir "$FRONTEND_DIR")"
 log "Flutter build dir: $FRONTEND_BUILD_DIR"
+# Finish schema work while the current server is still answering. The restart
+# below only has to bind Gunicorn, so :8000 is down for the worker boot and
+# not for migrate plus the sequence reset inside ensure_superuser.
+log "Applying migrations before restarting Django"
+if ! (
+  source "${VENV_DIR}/bin/activate"
+  cd "${APP_DIR}"
+  python manage.py migrate --noinput
+  python manage.py ensure_superuser
+); then
+  die "Django migrate failed — left the current process on :${DJANGO_PORT}"
+fi
 stop_screen django
 # Gunicorn rewrites argv to "gunicorn: master [pastor_ai.wsgi:application]",
 # so "gunicorn pastor_ai.wsgi" does not match a live master and stale workers
@@ -568,14 +600,10 @@ screen -dmS django bash -c "
   export INGEST_CHUNK_SIZE='${INGEST_CHUNK_SIZE:-1800}' &&
   export INGEST_CHUNK_OVERLAP='${INGEST_CHUNK_OVERLAP:-250}' &&
   export INGEST_QDRANT_UPSERT_BATCH='${INGEST_QDRANT_UPSERT_BATCH:-128}' &&
-  python manage.py migrate --noinput &&
-  python manage.py ensure_superuser &&
   exec gunicorn pastor_ai.wsgi:application --bind 0.0.0.0:${DJANGO_PORT} --worker-class gthread --threads 4 --workers ${GUNICORN_WORKERS:-2} --timeout 1800 \
     >> '${LOG_DIR}/django.log' 2>&1
 "
-sleep 3
-curl -sf -o /dev/null "http://127.0.0.1:${DJANGO_PORT}/" && log "Django on :${DJANGO_PORT}" \
-  || warn "Django not responding yet — see ${LOG_DIR}/django.log"
+wait_django_port || true
 
 # Whisper media ingest must not run inside gunicorn — start.sh kills those workers.
 # On GPU pods Whisper uses leftover MIG VRAM unless a serverless Whisper endpoint

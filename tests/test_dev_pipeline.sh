@@ -85,6 +85,18 @@ awk '
   seen && /pastor_load_env_file "\$CONFIG_ENV"/ { ok = 1 }
   END { exit ok ? 0 : 1 }
 ' "$ROOT/start.sh" || fail "start.sh must reload config.env after isolate_dev_env.sh"
+# Port 8000 must stay up for migrate. The screen session only execs gunicorn,
+# and start.sh waits until a worker answers instead of a fixed 3 second sleep.
+awk '
+  /python manage.py migrate --noinput/ { last = NR }
+  /stop_screen django/ { stop = NR }
+  END { if (last == 0 || stop == 0 || last > stop) exit 1 }
+' "$ROOT/start.sh" || fail "start.sh must migrate before stopping Django"
+if grep -q 'migrate --noinput &&' "$ROOT/start.sh"; then
+  fail "gunicorn screen session must not run migrate before it binds"
+fi
+grep -q 'wait_django_port || true' "$ROOT/start.sh" \
+  || fail "start.sh must wait until port 8000 answers"
 
 # --- sync direction ---
 if sync_assert_direction master master 127.0.0.1 http://127.0.0.1:6333 2>/dev/null; then
