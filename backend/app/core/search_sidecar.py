@@ -83,10 +83,14 @@ def _post_json(url: str, payload: dict, timeout: float) -> dict:
     if "api.runpod.ai/v2/" in url:
         return _runpod_runsync(url, payload, timeout)
     data = json.dumps(payload).encode("utf-8")
+    headers = {"Content-Type": "application/json", "Accept": "application/json"}
+    key = _runpod_api_key()
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
     req = urlrequest.Request(
         url,
         data=data,
-        headers={"Content-Type": "application/json", "Accept": "application/json"},
+        headers=headers,
         method="POST",
     )
     try:

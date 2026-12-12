@@ -105,12 +105,13 @@ class SermonSearchTests(APITestCase):
             found = retrieve_passages("What about divorce?")
         self.assertEqual([item["title"] for item in found], ["Answer"])
 
-    def test_lone_chunk_below_the_rerank_cutoff_returns_nothing(self):
+    def test_lone_chunk_below_the_rerank_cutoff_is_still_returned(self):
         hits = [{"title": "Altar", "text": "A story about weeping.", "score": 0.8, "file_hash": "a"}]
         with patch.dict(os.environ, {"CHAT_RERANK_MIN": "0"}), _search_doubles(
             lambda *args, **kwargs: hits, rerank=[-3.0]
         ):
-            self.assertEqual(retrieve_passages("How should a pastor counsel?"), [])
+            found = retrieve_passages("How should a pastor counsel?")
+        self.assertEqual([item["title"] for item in found], ["Altar"])
 
     def test_rerank_failure_keeps_cosine_order(self):
         hits = [
@@ -157,8 +158,8 @@ class SermonSearchTests(APITestCase):
         system = messages[0]["content"]
         user = messages[1]["content"]
         self.assertIn("Name the title of each excerpt", system)
-        self.assertIn("A stated conclusion is enough", system)
-        self.assertIn("only when no excerpt discusses the question", system)
+        self.assertIn("Always answer the question in full", system)
+        self.assertIn("Do not refuse", system)
         self.assertIn("Quote it as the verse", system)
         self.assertIn("New King James text:", user)
         self.assertIn("New King James text", system)
