@@ -465,8 +465,22 @@ if declare -F pastor_git_channel >/dev/null 2>&1; then
     # Isolation rewrites config.env after this shell already loaded it.
     # The gunicorn command below expands those shell variables, so without a
     # reload the sandbox mailbox just written to the file is replaced by the
-    # empty pre-isolate value.
+    # empty pre-isolate value. Reloading also blanks VLLM_URL when the test
+    # file has no VLLM_URL line. Put the remote URL back before gunicorn
+    # substitutes http://127.0.0.1:$VLLM_PORT/v1, which Django refuses to boot.
+    _pastor_vllm_url="$VLLM_URL"
+    _pastor_vllm_key="$VLLM_API_KEY"
     pastor_load_env_file "$CONFIG_ENV"
+    VLLM_URL="$(vllm_url_after_reload "$_pastor_vllm_url")"
+    _pastor_vllm_key_now="$(vllm_resolved_api_key)"
+    if [[ -n "$_pastor_vllm_key_now" ]]; then
+      VLLM_API_KEY="$_pastor_vllm_key_now"
+    elif [[ -n "$_pastor_vllm_key" ]]; then
+      VLLM_API_KEY="$_pastor_vllm_key"
+    fi
+    if [[ -n "$VLLM_URL" ]] && ! vllm_url_is_local "$VLLM_URL"; then
+      vllm_upsert_config "$CONFIG_ENV" VLLM_URL "$VLLM_URL"
+    fi
   fi
 fi
 

@@ -34,7 +34,22 @@ unset VLLM_URL
 RUNPOD_VLLM_ENDPOINT_ID="abc123"
 [[ "$(vllm_resolved_url)" == "https://api.runpod.ai/v2/abc123/openai/v1" ]] \
   || fail "endpoint id url: $(vllm_resolved_url)"
+[[ "$(vllm_url_after_reload "http://127.0.0.1:8010/v1")" == "https://api.runpod.ai/v2/abc123/openai/v1" ]] \
+  || fail "endpoint id must win over a previous local URL"
 vllm_use_local_server && fail "endpoint id must skip local vLLM" || true
+
+unset RUNPOD_VLLM_ENDPOINT_ID VLLM_URL
+[[ "$(vllm_url_after_reload "https://api.runpod.ai/v2/abc123/openai/v1")" == "https://api.runpod.ai/v2/abc123/openai/v1" ]] \
+  || fail "a blank reloaded VLLM_URL must keep the remote URL already resolved"
+
+VLLM_URL="https://api.runpod.ai/v2/kept/openai/v1"
+[[ "$(vllm_url_after_reload "https://api.runpod.ai/v2/old/openai/v1")" == "https://api.runpod.ai/v2/kept/openai/v1" ]] \
+  || fail "a remote VLLM_URL in the reloaded env must be kept"
+
+VLLM_URL="http://127.0.0.1:8010/v1"
+[[ "$(vllm_url_after_reload "http://localhost:8010/v1")" == "http://127.0.0.1:8010/v1" ]] \
+  || fail "local URL must stay local when nothing remote is available"
+unset VLLM_URL
 
 VLLM_URL="https://api.runpod.ai/v2/xyz789"
 unset RUNPOD_VLLM_ENDPOINT_ID
