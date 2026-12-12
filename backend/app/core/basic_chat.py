@@ -212,6 +212,10 @@ def _order_by_rerank(query: str, passages: list[dict]) -> tuple[list[dict], int]
             kept.append(scored)
         else:
             dropped += 1
+    if not kept:
+        # The reply still needs the closest notes so it can answer from them.
+        kept = [item for _score, item in ranked]
+        dropped = 0
     return kept, dropped
 
 
@@ -467,20 +471,14 @@ def pastoral_messages(
     guidance = (
         "The New King James text, when present, is Scripture. Quote it as the verse, "
         "not as a sermon note.\n"
-        "Teach only from the sermon excerpts. Name the title of each excerpt you use.\n"
-        "Some excerpts are only nearby sermons. Ignore an excerpt that does not "
-        "discuss the subject.\n"
-        "When an excerpt discusses the subject, answer from it. A stated conclusion "
-        "is enough. Do not wait for a quoted chapter and verse, and do not say the "
-        "notes lack that subject.\n"
-        "Use the subject words of the question for what the excerpt discusses.\n"
-        "If the question has two parts, answer every part an excerpt discusses. "
-        "For a part no excerpt discusses, add one sentence that the notes do not "
-        "address that part.\n"
-        "Say that Pastor Don's notes do not support an answer only when no excerpt "
-        "discusses the question, and then name no sermon.\n"
+        "Always answer the question in full. Use only what the sermon excerpts say. "
+        "Name the title of each excerpt you use.\n"
+        "Connect that teaching to the question. Do not add a claim the excerpt does not make.\n"
+        "Use the subject words of the question.\n"
+        "Do not say that Pastor Don's notes do not support an answer. "
+        "Do not say the notes do not address the question. Do not refuse.\n"
         "Do not invent a citation.\n"
-        "Write one short answer. Stay warm and clear."
+        "Write one clear answer. Stay warm and direct."
     )
     return [
         {
