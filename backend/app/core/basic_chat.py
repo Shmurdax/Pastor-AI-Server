@@ -2,7 +2,8 @@
 
 Every question uses the same path. A cited verse is also searched by its
 New King James wording. Passages under the cosine floor are dropped, then the
-cross-encoder orders what remains. There is no second draft route.
+cross-encoder drops any that do not answer the question. There is no second
+draft route.
 """
 
 from __future__ import annotations
@@ -72,6 +73,19 @@ def _min_score() -> float:
         return float(raw)
     except ValueError:
         return 0.55
+
+
+def _rerank_min() -> float:
+    """Cross-encoder score. Chunks below this do not answer the question.
+
+    0.04 sits under the sermon chunks that state the teaching and above the
+    altar notes and title slides from the cultural-topic retrieval.
+    """
+    raw = _env("CHAT_RERANK_MIN", "0.04") or "0.04"
+    try:
+        return float(raw)
+    except ValueError:
+        return 0.04
 
 
 def vllm_base_url() -> str:
@@ -175,18 +189,30 @@ def _vector_passages(client, collection: str, embeddings, text: str, limit: int)
     return _passages_from_hits(_search_qdrant(client, collection, vector, limit))
 
 
-def _order_by_rerank(query: str, passages: list[dict]) -> list[dict]:
-    if len(passages) < 2:
-        return passages
+def _order_by_rerank(query: str, passages: list[dict]) -> tuple[list[dict], int]:
+    """Keep chunks the cross-encoder scores as answering the question.
+
+    A reranker failure keeps cosine order and drops nothing, so a sidecar
+    outage does not blank every reply.
+    """
+    if not passages:
+        return [], 0
     scores = _rerank_scores(query, passages)
     if scores is None or len(scores) != len(passages):
-        return sorted(passages, key=lambda item: float(item.get("score") or 0.0), reverse=True)
-    ranked = sorted(
-        zip(scores, passages),
-        key=lambda pair: pair[0],
-        reverse=True,
-    )
-    return [item for _score, item in ranked]
+        ordered = sorted(passages, key=lambda item: float(item.get("score") or 0.0), reverse=True)
+        return ordered, 0
+    floor = _rerank_min()
+    ranked = sorted(zip(scores, passages), key=lambda pair: pair[0], reverse=True)
+    kept = []
+    dropped = 0
+    for score, item in ranked:
+        scored = dict(item)
+        scored["rerank_score"] = float(score)
+        if float(score) >= floor:
+            kept.append(scored)
+        else:
+            dropped += 1
+    return kept, dropped
 
 
 def retrieve_passages(query: str, *, top_k: int = DEFAULT_TOP_K, include_debug: bool = False):
@@ -222,14 +248,21 @@ def retrieve_passages(query: str, *, top_k: int = DEFAULT_TOP_K, include_debug: 
     kept = [item for item in merged.values() if float(item.get("score") or 0.0) >= floor]
     dropped = len(merged) - len(kept)
     rerank_query = expanded or text
-    passages = _order_by_rerank(rerank_query, kept)[:top_k]
+    ordered, rerank_dropped = _order_by_rerank(rerank_query, kept)
+    passages = ordered[:top_k]
     logger.warning(
-        "sermon_search elapsed_ms=%s searches=%s kept=%s dropped=%s titles=%s",
+        "sermon_search elapsed_ms=%s searches=%s kept=%s dropped=%s rerank_dropped=%s titles=%s",
         int((time.monotonic() - started) * 1000),
         len(searches),
         len(passages),
         dropped,
-        [item.get("title") for item in passages],
+        rerank_dropped,
+        [
+            (item.get("title"), round(float(item["rerank_score"]), 3))
+            if "rerank_score" in item
+            else item.get("title")
+            for item in passages
+        ],
     )
     if include_debug:
         return {
