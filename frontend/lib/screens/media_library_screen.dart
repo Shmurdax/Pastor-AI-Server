@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_application_1/controllers/auth_controller.dart';
 import 'package:flutter_application_1/data/media_catalog.dart';
 import 'package:flutter_application_1/l10n/app_locale.dart';
+import 'package:flutter_application_1/media_title_date.dart';
 import 'package:flutter_application_1/l10n/app_strings.dart';
 import 'package:flutter_application_1/models/episode_note.dart';
 import 'package:flutter_application_1/models/media_item.dart';
@@ -269,8 +270,9 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
 
   List<MediaItem> get _filteredItems {
     var items = _accessibleItems.where((item) {
-      if (_yearFilter != null && item.publishedAt.year != _yearFilter) return false;
-      if (_monthFilter != null && item.publishedAt.month != _monthFilter) return false;
+      final when = mediaFilterDate(title: item.title, publishedAt: item.publishedAt);
+      if (_yearFilter != null && when.year != _yearFilter) return false;
+      if (_monthFilter != null && when.month != _monthFilter) return false;
       return true;
     }).toList();
 
