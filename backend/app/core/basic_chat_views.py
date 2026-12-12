@@ -30,23 +30,20 @@ from api.permissions import HasPremiumAccess
 
 from .live_chat_history import upsert_live_chat_turn
 from .basic_chat import (
-    draft_max_tokens,
-    draft_writer_messages,
+    REFUSAL,
     fit_pastoral_length,
     history_block,
     public_passages,
-    retrieve_draft_passages,
     retrieve_passages,
-    route_with_history,
     search_text,
     source_titles,
     sse_keepalive,
     sse_pack,
     stream_llm_tokens,
-    stream_message_tokens,
     wants_chat_stream,
     warm_llm,
 )
+from .scripture_expand import cited_text
 from .models import ChatMessage
 
 logger = logging.getLogger(__name__)
@@ -117,7 +114,7 @@ def _recent_turns(session_id: str, user):
 
 def _json_reply(*, query: str, session_id: str, user, include_passages: bool = False):
     try:
-        route, passages, answer = _complete_reply(query, session_id, user)
+        passages, answer = _complete_reply(query, session_id, user)
     except Exception:
         logger.exception("Basic chat failed")
         return Response(
@@ -140,7 +137,6 @@ def _json_reply(*, query: str, session_id: str, user, include_passages: bool = F
         "answer": answer,
         "sources": source_titles(passages),
         "message_id": saved.id,
-        "pipeline": route.pipeline,
     }
     if include_passages:
         payload["passages"] = public_passages(passages)
@@ -151,23 +147,15 @@ def _complete_reply(query: str, session_id: str, user):
     prior = _recent_turns(session_id, user)
     prior_query = prior[-1].user_query if prior else ""
     history = history_block([(row.user_query, row.ai_response) for row in prior])
-    route = route_with_history(query, prior_query)
     looked_up = search_text(query, prior_query)
-    if route.is_draft:
-        passages = retrieve_draft_passages(looked_up, route)
-        answer = "".join(
-            stream_message_tokens(
-                draft_writer_messages(query, route, passages, None, history),
-                max_tokens=draft_max_tokens(),
-                temperature=0.2,
-            )
-        ).strip()
-    else:
-        passages = retrieve_passages(looked_up)
-        answer = fit_pastoral_length(
-            "".join(stream_llm_tokens(query, passages, history)).strip()
-        )
-    return route, passages, answer
+    passages = retrieve_passages(looked_up)
+    scripture = cited_text(looked_up)
+    if not passages and not scripture:
+        return passages, REFUSAL
+    answer = fit_pastoral_length(
+        "".join(stream_llm_tokens(query, passages, history, scripture)).strip()
+    )
+    return passages, answer
 
 
 def _keepalive_seconds() -> float:
@@ -235,33 +223,25 @@ def _stream_events(*, query: str, session_id: str, user):
         prior = _recent_turns(session_id, user)
         prior_query = prior[-1].user_query if prior else ""
         history = history_block([(row.user_query, row.ai_response) for row in prior])
-        route = yield from _call_with_keepalives(lambda: route_with_history(query, prior_query))
         looked_up = search_text(query, prior_query)
-        yield sse_pack({"type": "status", "phase": "retrieving", "pipeline": route.pipeline})
-        if route.is_draft:
-            passages = yield from _call_with_keepalives(
-                lambda: retrieve_draft_passages(looked_up, route)
-            )
-            messages = draft_writer_messages(query, route, passages, None, history)
-            token_source = lambda: stream_message_tokens(
-                messages,
-                max_tokens=draft_max_tokens(),
-                temperature=0.2,
-            )
-        else:
-            passages = yield from _call_with_keepalives(lambda: retrieve_passages(looked_up))
-            token_source = lambda: stream_llm_tokens(query, passages, history)
+        yield sse_pack({"type": "status", "phase": "retrieving"})
+        passages = yield from _call_with_keepalives(lambda: retrieve_passages(looked_up))
+        scripture = cited_text(looked_up)
         yield sse_keepalive()
-        parts = []
-        for text in _token_stream_from(token_source):
-            if text is None:
-                yield sse_keepalive()
-                continue
-            parts.append(text)
-            yield sse_pack({"type": "delta", "text": text})
-        answer = "".join(parts).strip()
-        if not route.is_draft:
-            answer = fit_pastoral_length(answer)
+        if not passages and not scripture:
+            answer = REFUSAL
+            yield sse_pack({"type": "delta", "text": answer})
+        else:
+            parts = []
+            for text in _token_stream_from(
+                lambda: stream_llm_tokens(query, passages, history, scripture)
+            ):
+                if text is None:
+                    yield sse_keepalive()
+                    continue
+                parts.append(text)
+                yield sse_pack({"type": "delta", "text": text})
+            answer = fit_pastoral_length("".join(parts).strip())
         if not answer:
             yield sse_pack(
                 {
@@ -284,7 +264,6 @@ def _stream_events(*, query: str, session_id: str, user):
                 "answer": answer,
                 "sources": source_titles(passages),
                 "message_id": saved.id,
-                "pipeline": route.pipeline,
             }
         )
     except Exception:
