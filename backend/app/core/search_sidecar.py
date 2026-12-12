@@ -79,12 +79,21 @@ def _runpod_runsync(url: str, payload: dict, timeout: float) -> dict:
     return output
 
 
+def _search_bearer() -> str:
+    """Key for the GPU search sidecar. The website key is VLLM_API_KEY."""
+    for name in ("VLLM_API_KEY", "RUNPOD_API_KEY"):
+        value = (os.getenv(name) or "").strip()
+        if value and value.lower() not in {"not-needed", "empty", "paste_here"}:
+            return value
+    return ""
+
+
 def _post_json(url: str, payload: dict, timeout: float) -> dict:
     if "api.runpod.ai/v2/" in url:
         return _runpod_runsync(url, payload, timeout)
     data = json.dumps(payload).encode("utf-8")
     headers = {"Content-Type": "application/json", "Accept": "application/json"}
-    key = _runpod_api_key()
+    key = _search_bearer()
     if key:
         headers["Authorization"] = f"Bearer {key}"
     req = urlrequest.Request(
