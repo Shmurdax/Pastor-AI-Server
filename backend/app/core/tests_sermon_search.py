@@ -157,6 +157,8 @@ class SermonSearchTests(APITestCase):
         system = messages[0]["content"]
         user = messages[1]["content"]
         self.assertIn("Name the title of each excerpt", system)
+        self.assertIn("A stated conclusion is enough", system)
+        self.assertIn("only when no excerpt discusses the question", system)
         self.assertIn("Quote it as the verse", system)
         self.assertIn("New King James text:", user)
         self.assertIn("New King James text", system)
