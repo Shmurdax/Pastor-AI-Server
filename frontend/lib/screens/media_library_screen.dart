@@ -284,9 +284,19 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
       }
       switch (_sort) {
         case MediaSortOption.newestFirst:
-          return b.publishedAt.compareTo(a.publishedAt);
+          return compareSermonChronology(
+            aTitle: b.title,
+            aPublishedAt: b.publishedAt,
+            bTitle: a.title,
+            bPublishedAt: a.publishedAt,
+          );
         case MediaSortOption.oldestFirst:
-          return a.publishedAt.compareTo(b.publishedAt);
+          return compareSermonChronology(
+            aTitle: a.title,
+            aPublishedAt: a.publishedAt,
+            bTitle: b.title,
+            bPublishedAt: b.publishedAt,
+          );
         case MediaSortOption.titleAZ:
           return a.title.toLowerCase().compareTo(b.title.toLowerCase());
       }
