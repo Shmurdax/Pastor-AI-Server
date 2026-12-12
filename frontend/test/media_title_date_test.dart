@@ -59,5 +59,26 @@ void main() {
     );
     expect(when.month, 8);
     expect(when.year, 2026);
+    expect(when.day, 12);
+  });
+
+  test('oldest sermon order is January 1, January 2, then January 10', () {
+    final ordered = [
+      ('January 10', DateTime(2026, 1, 5)),
+      ('January 1', DateTime(2026, 3, 1)),
+      ('January 2', DateTime(2025, 12, 20)),
+    ]..sort(
+        (a, b) => compareSermonChronology(
+          aTitle: a.$1,
+          aPublishedAt: a.$2,
+          bTitle: b.$1,
+          bPublishedAt: b.$2,
+        ),
+      );
+    expect(ordered.map((item) => item.$1).toList(), [
+      'January 1',
+      'January 2',
+      'January 10',
+    ]);
   });
 }
