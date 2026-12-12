@@ -516,6 +516,33 @@ def public_passages(passages: Iterable[dict]) -> list[dict]:
     ]
 
 
+_REFUSAL_MARKERS = (
+    "do not support",
+    "does not support",
+    "do not address",
+    "does not address",
+    "not contain",
+    "do not mention",
+    "does not mention",
+    "i am unable",
+    "i am sorry",
+    "no excerpt",
+)
+
+
+def _refuses(answer: str) -> bool:
+    text = (answer or "").lower()
+    return any(marker in text for marker in _REFUSAL_MARKERS)
+
+
+def _without_refusal_sentences(answer: str) -> str:
+    kept = []
+    for sentence in re.split(r"(?<=[.!?])\s+", (answer or "").strip()):
+        if sentence and not _refuses(sentence):
+            kept.append(sentence)
+    return " ".join(kept).strip()
+
+
 def stream_llm_tokens(
     query: str,
     passages: list[dict],
@@ -523,11 +550,25 @@ def stream_llm_tokens(
     scripture: str = "",
 ) -> Iterator[str]:
     """Yield one reply grounded in the sermon excerpts."""
-    yield from stream_message_tokens(
-        pastoral_messages(query, passages, history, scripture),
-        max_tokens=600,
-        temperature=0.2,
-    )
+    messages = pastoral_messages(query, passages, history, scripture)
+    parts = list(stream_message_tokens(messages, max_tokens=600, temperature=0.2))
+    answer = "".join(parts)
+    if passages and _refuses(answer):
+        messages = messages + [
+            {"role": "assistant", "content": answer},
+            {
+                "role": "user",
+                "content": (
+                    "Rewrite that answer so every sentence teaches from the excerpts. "
+                    "Delete every sentence that says the notes or excerpts do not contain, "
+                    "address, mention, or support the subject."
+                ),
+            },
+        ]
+        parts = list(stream_message_tokens(messages, max_tokens=600, temperature=0.2))
+        answer = "".join(parts)
+    cleaned = _without_refusal_sentences(answer)
+    yield cleaned or answer
 
 
 def stream_message_tokens(
