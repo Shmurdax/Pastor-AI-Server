@@ -6,8 +6,7 @@ enum MediaAccessTier { freePreview, premium }
 
 enum MediaSortOption {
   newestFirst('Newest first'),
-  oldestFirst('Oldest first'),
-  titleAZ('Title A–Z');
+  oldestFirst('Oldest first');
 
   const MediaSortOption(this.label);
   final String label;
