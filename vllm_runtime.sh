@@ -39,6 +39,21 @@ vllm_resolved_url() {
   printf '%s\n' "$url"
 }
 
+# Isolation reloads config.env and can blank VLLM_URL when tokens.test.env has
+# no such line. The gunicorn command then fills that blank with localhost, and
+# a development pod refuses to boot. Prefer an endpoint id that survived the
+# reload. Otherwise keep the remote URL this shell already resolved.
+vllm_url_after_reload() {
+  local previous="${1:-}"
+  local resolved
+  resolved="$(vllm_resolved_url)"
+  if vllm_url_is_local "$resolved" && [[ -n "$previous" ]] && ! vllm_url_is_local "$previous"; then
+    printf '%s' "$previous"
+    return 0
+  fi
+  printf '%s' "$resolved"
+}
+
 vllm_resolved_api_key() {
   local key="${VLLM_API_KEY:-${RUNPOD_API_KEY:-}}"
   case "$key" in

@@ -85,6 +85,12 @@ awk '
   seen && /pastor_load_env_file "\$CONFIG_ENV"/ { ok = 1 }
   END { exit ok ? 0 : 1 }
 ' "$ROOT/start.sh" || fail "start.sh must reload config.env after isolate_dev_env.sh"
+awk '
+  /isolate_dev_env\.sh/ { seen = 1 }
+  seen && /pastor_load_env_file "\$CONFIG_ENV"/ { loaded = 1 }
+  loaded && /vllm_url_after_reload/ { ok = 1 }
+  END { exit ok ? 0 : 1 }
+' "$ROOT/start.sh" || fail "start.sh must restore the remote VLLM_URL after isolation reloads config.env"
 # Port 8000 must stay up for migrate. The screen session only execs gunicorn,
 # and start.sh waits until a worker answers instead of a fixed 3 second sleep.
 awk '
