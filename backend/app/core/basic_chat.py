@@ -76,16 +76,16 @@ def _min_score() -> float:
 
 
 def _rerank_min() -> float:
-    """Cross-encoder score. Chunks below this do not answer the question.
+    """Cross-encoder score. Chunks below this are noise.
 
-    0.04 sits under the sermon chunks that state the teaching and above the
-    altar notes and title slides from the cultural-topic retrieval.
+    0.01 keeps a partial teaching that still discusses the subject. The reply
+    uses those excerpts and ignores a neighbor that does not discuss it.
     """
-    raw = _env("CHAT_RERANK_MIN", "0.04") or "0.04"
+    raw = _env("CHAT_RERANK_MIN", "0.01") or "0.01"
     try:
         return float(raw)
     except ValueError:
-        return 0.04
+        return 0.01
 
 
 def vllm_base_url() -> str:
@@ -468,10 +468,17 @@ def pastoral_messages(
         "The New King James text, when present, is Scripture. Quote it as the verse, "
         "not as a sermon note.\n"
         "Teach only from the sermon excerpts. Name the title of each excerpt you use.\n"
-        "If the excerpts discuss what was asked, answer from them even when they "
-        "do not quote the chapter and verse.\n"
-        "If the excerpts do not support an answer, say that Pastor Don's notes do "
-        "not support an answer and name no sermon.\n"
+        "Some excerpts are only nearby sermons. Ignore an excerpt that does not "
+        "discuss the subject.\n"
+        "When an excerpt discusses the subject, answer from it. A stated conclusion "
+        "is enough. Do not wait for a quoted chapter and verse, and do not say the "
+        "notes lack that subject.\n"
+        "Use the subject words of the question for what the excerpt discusses.\n"
+        "If the question has two parts, answer every part an excerpt discusses. "
+        "For a part no excerpt discusses, add one sentence that the notes do not "
+        "address that part.\n"
+        "Say that Pastor Don's notes do not support an answer only when no excerpt "
+        "discusses the question, and then name no sermon.\n"
         "Do not invent a citation.\n"
         "Write one short answer. Stay warm and clear."
     )
