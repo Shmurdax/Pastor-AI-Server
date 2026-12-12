@@ -23,6 +23,10 @@ DEFAULT_RERANK_MODEL = "BAAI/bge-reranker-v2-m3"
 MAX_TEXTS = 64
 MAX_PAIRS = 64
 MAX_TEXT_CHARS = 8000
+_BROWSER_USER_AGENT = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
+)
 
 EncodeFn = Callable[[list[str]], list[list[float]]]
 PredictFn = Callable[[list[list[str]]], list[float]]
@@ -92,7 +96,11 @@ def _post_json(url: str, payload: dict, timeout: float) -> dict:
     if "api.runpod.ai/v2/" in url:
         return _runpod_runsync(url, payload, timeout)
     data = json.dumps(payload).encode("utf-8")
-    headers = {"Content-Type": "application/json", "Accept": "application/json"}
+    headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "User-Agent": _BROWSER_USER_AGENT,
+    }
     key = _search_bearer()
     if key:
         headers["Authorization"] = f"Bearer {key}"
