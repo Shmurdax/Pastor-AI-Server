@@ -159,7 +159,7 @@ class SermonSearchTests(APITestCase):
         user = messages[1]["content"]
         self.assertIn("Name the title of each excerpt", system)
         self.assertIn("Always answer the question in full", system)
-        self.assertIn("Do not refuse", system)
+        self.assertIn("Do not say the excerpts lack the subject", system)
         self.assertIn("Quote it as the verse", system)
         self.assertIn("New King James text:", user)
         self.assertIn("New King James text", system)

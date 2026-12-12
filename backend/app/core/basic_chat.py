@@ -475,8 +475,8 @@ def pastoral_messages(
         "Name the title of each excerpt you use.\n"
         "Connect that teaching to the question. Do not add a claim the excerpt does not make.\n"
         "Use the subject words of the question.\n"
-        "Do not say that Pastor Don's notes do not support an answer. "
-        "Do not say the notes do not address the question. Do not refuse.\n"
+        "Do not say the excerpts lack the subject. Do not say they do not contain, "
+        "mention, address, or support an answer. Do not refuse.\n"
         "Do not invent a citation.\n"
         "Write one clear answer. Stay warm and direct."
     )
