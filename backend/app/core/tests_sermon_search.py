@@ -23,19 +23,25 @@ User = get_user_model()
 
 @contextmanager
 def _search_doubles(query_fn, rerank=None):
-    with patch("core.embeddings_utils.get_embeddings", return_value=object()), patch(
-        "qdrant_client.QdrantClient", return_value=object()
-    ), patch("core.basic_chat._vector_passages", side_effect=query_fn), patch(
+    with patch("core.scripture_expand._chapter_verses", return_value={}), patch(
+        "core.embeddings_utils.get_embeddings", return_value=object()
+    ), patch("qdrant_client.QdrantClient", return_value=object()), patch(
+        "core.basic_chat._vector_passages", side_effect=query_fn
+    ), patch(
         "core.basic_chat._rerank_scores", return_value=rerank
     ):
         yield
 
 
 class ScriptureExpandTests(APITestCase):
-    def test_matthew_expansion_includes_the_sermon_and_the_verse(self):
-        expanded = expand_query("Bible study: Matthew 5:1-20")
+    def test_matthew_expansion_includes_the_sermon_and_the_nkjv_verse(self):
+        def chapter(_book, _chapter):
+            return {3: "Blessed are the poor in spirit, For theirs is the kingdom of heaven."}
+
+        with patch("core.scripture_expand._chapter_verses", side_effect=chapter):
+            expanded = expand_query("Bible study: Matthew 5:1-20")
         self.assertIn("Sermon on the Mount", expanded)
-        self.assertIn("Blessed are the poor in spirit", expanded)
+        self.assertIn("Blessed are the poor in spirit, For theirs is the kingdom of heaven.", expanded)
 
 
 class SermonSearchTests(APITestCase):
@@ -114,13 +120,14 @@ class SermonSearchTests(APITestCase):
         messages = pastoral_messages(
             "What does Matthew 5:3 mean?",
             [{"title": "The Beatitudes", "text": "Poor in spirit means depending on God."}],
-            scripture="Matthew 5:3\n3 Blessed are the poor in spirit: for theirs is the kingdom of heaven.",
+            scripture="Matthew 5:3\n3 Blessed are the poor in spirit, For theirs is the kingdom of heaven.",
         )
         system = messages[0]["content"]
         user = messages[1]["content"]
         self.assertIn("Name the title of each excerpt", system)
         self.assertIn("Quote it as the verse", system)
-        self.assertIn("King James text:", user)
+        self.assertIn("New King James text:", user)
+        self.assertIn("New King James text", system)
         self.assertIn("The Beatitudes", user)
         self.assertNotIn("study_sermon_draft", system)
         self.assertNotIn("pastoral_chat", system)
@@ -158,11 +165,18 @@ class SingleReplyAPITests(APITestCase):
 
     def test_a_cited_verse_still_calls_the_model_when_no_sermon_matches(self):
         def fake_stream(query, passages, history="", scripture=""):
-            self.assertIn("Blessed are the poor in spirit", scripture)
+            self.assertIn("For theirs is the kingdom of heaven.", scripture)
             self.assertEqual(passages, [])
             yield "Blessed are the poor in spirit."
 
-        with patch("core.basic_chat_views.retrieve_passages", return_value=[]), patch(
+        def chapter(book, chapter_number):
+            if book == "matthew" and chapter_number == 5:
+                return {3: "Blessed are the poor in spirit, For theirs is the kingdom of heaven."}
+            return {}
+
+        with patch("core.scripture_expand._chapter_verses", side_effect=chapter), patch(
+            "core.basic_chat_views.retrieve_passages", return_value=[]
+        ), patch(
             "core.basic_chat_views.stream_llm_tokens", side_effect=fake_stream
         ):
             res = self.client.post(

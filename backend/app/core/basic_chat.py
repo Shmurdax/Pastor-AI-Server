@@ -1,7 +1,7 @@
 """One sermon search and one streamed reply.
 
 Every question uses the same path. A cited verse is also searched by its
-King James wording. Passages under the cosine floor are dropped, then the
+New King James wording. Passages under the cosine floor are dropped, then the
 cross-encoder orders what remains. There is no second draft route.
 """
 
@@ -430,9 +430,9 @@ def pastoral_messages(
 ) -> list[dict]:
     context = _passage_context(query, passages) or "(no sermon excerpts found)"
     prior = f"Earlier in this chat:\n{history}\n\n" if history else ""
-    scripture_block = f"King James text:\n{scripture}\n\n" if scripture else ""
+    scripture_block = f"New King James text:\n{scripture}\n\n" if scripture else ""
     guidance = (
-        "The King James text, when present, is Scripture. Quote it as the verse, "
+        "The New King James text, when present, is Scripture. Quote it as the verse, "
         "not as a sermon note.\n"
         "Teach only from the sermon excerpts. Name the title of each excerpt you use.\n"
         "If the excerpts discuss what was asked, answer from them even when they "
