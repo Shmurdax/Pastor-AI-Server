@@ -324,4 +324,100 @@ void main() {
     expect(find.text('March 2025'), findsOneWidget);
     expect(find.text('3 shown'), findsOneWidget);
   });
+
+  testWidgets('month filter uses the title date when recording is the month before', (tester) async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    GoogleFonts.config.allowRuntimeFetching = false;
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1100, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final auth = AuthController(restoreSession: false);
+    auth.token = 'subscriber-token';
+    auth.sessionReady = true;
+    auth.user = const AuthUser(
+      id: '9',
+      email: 'sub@test.com',
+      name: 'Subscriber',
+      isPremium: true,
+      subscriptionStatus: 'active',
+    );
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AuthController>.value(value: auth),
+          ChangeNotifierProvider(create: (_) => LocaleController()),
+        ],
+        child: MaterialApp(
+          home: MediaLibraryScreen(
+            apiService: _mediaApi(
+              token: 'subscriber-token',
+              results: [
+                _videoJson(
+                  id: 1,
+                  vimeoId: 'jan-4',
+                  title: 'January 4',
+                  publishedAt: '2025-12-27T18:00:00Z',
+                ),
+                _videoJson(
+                  id: 2,
+                  vimeoId: 'dec-20',
+                  title: 'December 20',
+                  publishedAt: '2025-12-20T18:00:00Z',
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    await tester.tap(find.text('Filters'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Any month'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('January').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('January 4'), findsOneWidget);
+    expect(find.text('December 20'), findsNothing);
+    expect(find.text('1 shown'), findsOneWidget);
+
+    await tester.tap(find.text('Clear filters'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Filters'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Any month'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('December').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('December 20'), findsOneWidget);
+    expect(find.text('January 4'), findsNothing);
+
+    await tester.tap(find.text('Clear filters'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Filters'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Any year'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('2026').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('January 4'), findsOneWidget);
+    expect(find.text('December 20'), findsNothing);
+    expect(find.text('1 shown'), findsOneWidget);
+  });
 }
