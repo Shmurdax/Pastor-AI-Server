@@ -1,5 +1,6 @@
 """Cottle-style sermon search: verse expansion, cosine floor, one reply."""
 
+import os
 from contextlib import contextmanager
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -87,9 +88,40 @@ class SermonSearchTests(APITestCase):
             {"title": "First", "text": "alpha sermon note", "score": 0.9, "file_hash": "a"},
             {"title": "Second", "text": "beta sermon note", "score": 0.6, "file_hash": "b"},
         ]
-        with _search_doubles(lambda *args, **kwargs: hits, rerank=[0.1, 0.9]):
+        with patch.dict(os.environ, {"CHAT_RERANK_MIN": "-10"}), _search_doubles(
+            lambda *args, **kwargs: hits, rerank=[0.1, 0.9]
+        ):
             found = retrieve_passages("What is faith?")
         self.assertEqual([item["title"] for item in found], ["Second", "First"])
+
+    def test_rerank_drops_a_high_cosine_chunk_below_the_cutoff(self):
+        hits = [
+            {"title": "Near", "text": "An opening slide about marriage.", "score": 0.9, "file_hash": "a"},
+            {"title": "Answer", "text": "The teaching itself.", "score": 0.6, "file_hash": "b"},
+        ]
+        with patch.dict(os.environ, {"CHAT_RERANK_MIN": "0"}), _search_doubles(
+            lambda *args, **kwargs: hits, rerank=[-1.0, 2.0]
+        ):
+            found = retrieve_passages("What about divorce?")
+        self.assertEqual([item["title"] for item in found], ["Answer"])
+
+    def test_lone_chunk_below_the_rerank_cutoff_returns_nothing(self):
+        hits = [{"title": "Altar", "text": "A story about weeping.", "score": 0.8, "file_hash": "a"}]
+        with patch.dict(os.environ, {"CHAT_RERANK_MIN": "0"}), _search_doubles(
+            lambda *args, **kwargs: hits, rerank=[-3.0]
+        ):
+            self.assertEqual(retrieve_passages("How should a pastor counsel?"), [])
+
+    def test_rerank_failure_keeps_cosine_order(self):
+        hits = [
+            {"title": "First", "text": "alpha sermon note", "score": 0.9, "file_hash": "a"},
+            {"title": "Second", "text": "beta sermon note", "score": 0.6, "file_hash": "b"},
+        ]
+        with patch.dict(os.environ, {"CHAT_RERANK_MIN": "0"}), _search_doubles(
+            lambda *args, **kwargs: hits, rerank=None
+        ):
+            found = retrieve_passages("What is faith?")
+        self.assertEqual([item["title"] for item in found], ["First", "Second"])
 
     def test_search_keeps_sermon_notes_and_transcripts(self):
         seen = {}
