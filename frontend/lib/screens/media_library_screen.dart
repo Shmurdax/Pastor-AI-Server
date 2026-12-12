@@ -297,8 +297,6 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
             bTitle: b.title,
             bPublishedAt: b.publishedAt,
           );
-        case MediaSortOption.titleAZ:
-          return a.title.toLowerCase().compareTo(b.title.toLowerCase());
       }
     });
     return items;

@@ -482,17 +482,11 @@ void main() {
 
     await tester.tap(find.text('Newest first'));
     await tester.pumpAndSettle();
+    expect(find.text('Title A–Z'), findsNothing);
     await tester.tap(find.text('Oldest first').last);
     await tester.pumpAndSettle();
 
     expectReadingOrder(tester, ['January 1', 'January 2', 'January 10']);
-
-    await tester.tap(find.text('Oldest first'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Title A–Z').last);
-    await tester.pumpAndSettle();
-
-    expectReadingOrder(tester, ['January 1', 'January 10', 'January 2']);
   });
 }
 
