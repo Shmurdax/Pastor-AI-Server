@@ -231,6 +231,9 @@ def retrieve_passages(query: str, *, top_k: int = DEFAULT_TOP_K, include_debug: 
     searches = [text] if text else []
     if expanded and expanded not in text:
         searches.append(expanded)
+    subject = subject_query(text)
+    if subject and subject not in searches:
+        searches.append(subject)
     started = time.monotonic()
     merged: dict[tuple[str, str], dict] = {}
     if searches:
@@ -251,8 +254,25 @@ def retrieve_passages(query: str, *, top_k: int = DEFAULT_TOP_K, include_debug: 
     floor = _min_score()
     kept = [item for item in merged.values() if float(item.get("score") or 0.0) >= floor]
     dropped = len(merged) - len(kept)
-    rerank_query = expanded or text
-    ordered, rerank_dropped = _order_by_rerank(rerank_query, kept)
+    rerank_queries = [item for item in (text, subject) if item]
+    ordered, rerank_dropped = _order_by_rerank(rerank_queries[0] if rerank_queries else text, kept)
+    if len(rerank_queries) > 1 and kept:
+        by_key = {(item.get("title"), item.get("text")): item for item in ordered}
+        for extra in rerank_queries[1:]:
+            extra_ordered, extra_dropped = _order_by_rerank(extra, kept)
+            rerank_dropped = max(rerank_dropped, extra_dropped)
+            for item in extra_ordered:
+                key = (item.get("title"), item.get("text"))
+                current = by_key.get(key)
+                current_score = float((current or {}).get("rerank_score") or (current or {}).get("score") or 0)
+                item_score = float(item.get("rerank_score") or item.get("score") or 0)
+                if current is None or item_score > current_score:
+                    by_key[key] = item
+        ordered = sorted(
+            by_key.values(),
+            key=lambda item: float(item.get("rerank_score") or item.get("score") or 0),
+            reverse=True,
+        )
     passages = ordered[:top_k]
     logger.warning(
         "sermon_search elapsed_ms=%s searches=%s kept=%s dropped=%s rerank_dropped=%s titles=%s",
@@ -387,6 +407,70 @@ def _cpu_reranker():
         return None
 
 
+_SUBJECT_STOP = _QUERY_TERM_STOP | {
+    "already",
+    "answer",
+    "asks",
+    "before",
+    "believe",
+    "believer",
+    "biblical",
+    "carrying",
+    "choose",
+    "christian",
+    "church",
+    "congregation",
+    "counsel",
+    "culture",
+    "does",
+    "ever",
+    "have",
+    "help",
+    "member",
+    "pastor",
+    "people",
+    "person",
+    "question",
+    "regarding",
+    "says",
+    "should",
+    "someone",
+    "something",
+    "still",
+    "their",
+    "there",
+    "these",
+    "they",
+    "this",
+    "those",
+    "what",
+    "when",
+    "where",
+    "which",
+    "with",
+    "woman",
+    "would",
+    "your",
+}
+
+
+def subject_query(query: str) -> str:
+    """The question's subject words, without the pastoral framing."""
+    words = []
+    for word in re.findall(r"[A-Za-z0-9']+", query or ""):
+        low = word.lower()
+        if len(low) < 3 or low in _SUBJECT_STOP:
+            continue
+        words.append(word)
+    subject = " ".join(words).strip()
+    full = (query or "").strip()
+    if not subject or subject.lower() == full.lower():
+        return ""
+    if len(subject) > max(12, len(full) - 8):
+        return ""
+    return subject
+
+
 def _query_terms(query: str) -> set[str]:
     return {
         word
@@ -471,10 +555,12 @@ def pastoral_messages(
     guidance = (
         "The New King James text, when present, is Scripture. Quote it as the verse, "
         "not as a sermon note.\n"
-        "Always answer the question in full. Use only what the sermon excerpts say. "
-        "Name the title of each excerpt you use.\n"
-        "Connect that teaching to the question. Do not add a claim the excerpt does not make.\n"
-        "Use the subject words of the question.\n"
+        "Pick the excerpt whose wording is closest to the question's subject. "
+        "Quote or closely paraphrase that teaching and name the title.\n"
+        "Stay inside those words. Do not turn a general method into steps for a "
+        "subject the excerpt does not name. Do not add a policy or a list of steps "
+        "the excerpt does not state.\n"
+        "A second excerpt may be used only when it speaks to the same point.\n"
         "Do not say the excerpts lack the subject. Do not say they do not contain, "
         "mention, address, or support an answer. Do not refuse.\n"
         "Do not invent a citation.\n"
@@ -543,10 +629,20 @@ def _without_refusal_sentences(answer: str) -> str:
     return " ".join(kept).strip()
 
 
-def _from_notes(passages: list[dict]) -> str:
+def _from_notes(query: str, passages: list[dict]) -> str:
     """Quote the closest notes when the model only produced a refusal."""
+    terms = [
+        word.lower()
+        for word in re.findall(r"[A-Za-z0-9']+", query or "")
+        if len(word) >= 3 and word.lower() not in _SUBJECT_STOP
+    ]
+
+    def overlap(item: dict) -> int:
+        text = (item.get("text") or "").lower()
+        return sum(1 for term in terms if term in text)
+
     blocks = []
-    for item in passages[:2]:
+    for item in sorted(passages, key=overlap, reverse=True)[:2]:
         title = (item.get("title") or "the notes").strip()
         text = (item.get("text") or "").strip()
         if not text:
@@ -584,7 +680,7 @@ def stream_llm_tokens(
         answer = "".join(parts)
     cleaned = _without_refusal_sentences(answer)
     if not cleaned and passages:
-        cleaned = _from_notes(passages)
+        cleaned = _from_notes(query, passages)
     yield cleaned or answer
 
 

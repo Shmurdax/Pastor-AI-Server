@@ -16,6 +16,7 @@ from core.basic_chat import (
     _search_qdrant,
     pastoral_messages,
     retrieve_passages,
+    subject_query,
 )
 from core.scripture_expand import expand_query
 
@@ -43,6 +44,15 @@ class ScriptureExpandTests(APITestCase):
             expanded = expand_query("Bible study: Matthew 5:1-20")
         self.assertIn("Sermon on the Mount", expanded)
         self.assertIn("Blessed are the poor in spirit, For theirs is the kingdom of heaven.", expanded)
+
+    def test_subject_query_keeps_gay_and_drops_the_pastoral_frame(self):
+        subject = subject_query(
+            "A church member says they are gay and asks if they can still follow Jesus. How should I answer?"
+        )
+        self.assertIn("gay", subject.lower())
+        self.assertIn("Jesus", subject)
+        self.assertNotIn("church", subject.lower())
+        self.assertNotIn("pastor", subject.lower())
 
 
 class SermonSearchTests(APITestCase):
@@ -157,8 +167,8 @@ class SermonSearchTests(APITestCase):
         )
         system = messages[0]["content"]
         user = messages[1]["content"]
-        self.assertIn("Name the title of each excerpt", system)
-        self.assertIn("Always answer the question in full", system)
+        self.assertIn("name the title", system)
+        self.assertIn("closest to the question's subject", system)
         self.assertIn("Do not say the excerpts lack the subject", system)
         self.assertIn("Quote it as the verse", system)
         self.assertIn("New King James text:", user)
