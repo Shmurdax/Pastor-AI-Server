@@ -721,8 +721,9 @@ _ANCHORS = {
 }
 _OTHER_SOURCE_RE = re.compile(r"(?i)the following is from|from the [^.]{0,80}website")
 _DECK_LINE_RE = re.compile(
-    r"(?i)(blue denotes|brown denotes|instructions to technician|"
-    r"place on the screen|power ?point slide)"
+    r"(?i)(\(leave [^)]{0,40}\)|\(place [^)]{0,40}\)|"
+    r"blue denotes|brown denotes|instructions to technician|"
+    r"place on the screen|leave on the screen|power ?point slide)"
 )
 _INVENTED_STEPS = ("anoint", "bind the power", "simple outline", "spirit of infirmity")
 
@@ -924,7 +925,7 @@ def _excerpt(text: str, terms: list[str]) -> str:
         if len(usable) > start + 420:
             clipped = window.rsplit(" ", 1)[0]
             window = clipped or window
-        window = _DECK_LINE_RE.sub("", window).strip(" -;:")
+        window = " ".join(_DECK_LINE_RE.sub(" ", window).split()).strip(" -;:")
         return window
     from .note_priority import thesis_sentence_score
     from .quote_chunking import split_sentences
