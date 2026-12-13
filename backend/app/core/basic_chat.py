@@ -776,14 +776,42 @@ def _usable_text(text: str, terms: list[str]) -> str:
     return raw
 
 
+def _anchor_focus(text: str, anchors: list[str]) -> tuple[int, float]:
+    """How specific the note's sentence is to the subject word."""
+    usable = " ".join(_usable_text(text, anchors).split())
+    if not usable:
+        return 0, 0.0
+    from .quote_chunking import split_sentences
+
+    longest = 0
+    density = 0.0
+    sentences = split_sentences(usable) or [usable]
+    for sentence in sentences:
+        hits = [term for term in anchors if _has_term(sentence, term)]
+        if not hits:
+            continue
+        words = re.findall(r"[A-Za-z0-9']+", sentence)
+        if not words:
+            continue
+        longest = max(longest, max(len(term) for term in hits))
+        density = max(density, len(hits) / len(words))
+    return longest, density
+
+
 def _passage_rank(item: dict, terms: list[str]) -> tuple:
-    """A note that names the subject outranks a neighbor that only shares the theme."""
+    """A note that names the subject outranks a neighbor that only shares the theme.
+
+    A confident cross-encoder score leads. When every score is noise, the
+    sentence that is actually about the subject word leads instead.
+    """
     anchors = [term for term in terms if _is_anchor(term)]
-    usable = _usable_text(item.get("text") or "", anchors)
-    has = 1 if anchors and any(_has_term(usable, term) for term in anchors) else 0
-    if "rerank_score" in item:
-        return (has, 1, float(item.get("rerank_score") or 0.0))
-    return (has, 0, float(item.get("score") or 0.0))
+    has = 1 if anchors and _names_subject(item, anchors) else 0
+    longest, density = _anchor_focus(item.get("text") or "", anchors) if has else (0, 0.0)
+    rerank = float(item["rerank_score"]) if "rerank_score" in item else None
+    if rerank is not None and rerank >= 0.02:
+        return (has, 1, rerank, longest, density)
+    cosine = float(item.get("score") or 0.0)
+    return (has, 0, longest, density, rerank if rerank is not None else cosine)
 
 
 def _better_passage(current: dict | None, incoming: dict) -> dict:
@@ -876,10 +904,10 @@ def _excerpt(text: str, terms: list[str]) -> str:
     if positions:
         start = min(positions)
         window_start = max(0, start - 220)
-        if window_start:
-            space = usable.rfind(" ", 0, window_start + 30)
-            if space > 0:
-                window_start = space + 1
+        for separator in (". ", "? ", "! ", "… "):
+            broken = usable.rfind(separator, max(0, start - 320), start)
+            if broken >= 0:
+                window_start = max(window_start, broken + len(separator))
         window = usable[window_start : start + 420].strip()
         if len(usable) > start + 420:
             clipped = window.rsplit(" ", 1)[0]

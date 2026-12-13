@@ -307,6 +307,52 @@ class SermonSearchTests(APITestCase):
         )
         self.assertIn("leap over a wall", kept)
 
+    def test_a_passing_mention_loses_to_the_sentence_about_the_subject(self):
+        passages = [
+            {
+                "title": "Kings and Priests",
+                "text": (
+                    "How about the difference between counseling a married couple on the brink "
+                    "of a divorce and overseeing a multi-million dollar building expansion?"
+                ),
+                "rerank_score": 0.013,
+            },
+            {
+                "title": "Home Improvement",
+                "text": "More than 50% of marriages end in divorce. Make a deliberate commitment.",
+                "rerank_score": 0.001,
+            },
+        ]
+        quote = _from_notes(
+            "A couple wants to know if divorce is ever permitted. What should a pastor say?",
+            passages,
+        )
+        self.assertIn("Home Improvement", quote)
+        self.assertIn("end in divorce", quote)
+
+    def test_the_more_specific_subject_word_is_quoted(self):
+        passages = [
+            {
+                "title": "Shaken",
+                "text": "People are losing everything they possess, some of them committing suicide.",
+                "rerank_score": 0.002,
+            },
+            {
+                "title": "Christian Boundaries",
+                "text": (
+                    "Abortion will not only be in vogue, but euthanasia will be viewed as a way "
+                    "of dealing with the problem of the elderly."
+                ),
+                "rerank_score": 0.0008,
+            },
+        ]
+        quote = _from_notes(
+            "Is assisted suicide or euthanasia something a Christian can choose at the end of life?",
+            passages,
+        )
+        self.assertIn("Christian Boundaries", quote)
+        self.assertIn("euthanasia", quote.lower())
+
 
 class SingleReplyAPITests(APITestCase):
     def setUp(self):
