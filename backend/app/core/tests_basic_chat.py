@@ -168,3 +168,30 @@ class ReplyLengthTests(unittest.TestCase):
         ) as generate:
             self.assertEqual(list(stream_llm_tokens("worship", [])), ["A full note."])
         self.assertEqual(generate.call_args.kwargs["max_tokens"], 1400)
+
+    def test_a_missing_subject_is_not_renamed_as_another_sermon(self):
+        from core.basic_chat import answer_from_passages
+
+        passages = [{
+            "title": "Christian Boundaries",
+            "text": "Life is divine. The power to decide who lives belongs to God alone. Abortion is above every human pay grade.",
+            "score": 0.8,
+        }]
+        draft = "Regarding euthanasia, a Christian should not vote for a pro-abortion candidate."
+        answer = answer_from_passages(draft, "What should a Christian believe about euthanasia?", passages)
+        self.assertIn('do not use the word "euthanasia."', answer)
+        self.assertIn("Christian Boundaries", answer)
+        self.assertNotIn("pro-abortion candidate", answer)
+
+    def test_a_subject_that_is_in_the_notes_keeps_the_reply(self):
+        from core.basic_chat import answer_from_passages
+
+        passages = [{
+            "title": "Faith Lift",
+            "text": "God has given to every person the measure of faith. Faithfulness is exercised when a person trusts a pilot.",
+            "score": 0.8,
+        }]
+        draft = "In \"Faith Lift,\" God has given every person the measure of faith."
+        answer = answer_from_passages(draft, "Sermon notes on faithfulness", passages)
+        self.assertIn("measure of faith", answer)
+        self.assertNotIn("do not use the word", answer)

@@ -604,6 +604,8 @@ def pastoral_messages(
         "If the closest line uses the question's word as a figure of speech, "
         "include the sentences around it and say what that figure stands for. "
         "Do not answer with that line alone.\n"
+        "If the excerpts do not use the question's subject word, name the subject "
+        "they do teach. Do not present that other subject as the answer to the question.\n"
         "Do not say the excerpts lack the subject. Do not say they do not contain, "
         "mention, address, or support an answer. Do not refuse.\n"
         "Do not invent a citation.\n"
@@ -1014,9 +1016,28 @@ def _overlaps_passage(answer: str, passages: list[dict]) -> bool:
     return any(grams & _word_grams(item.get("text") or "") for item in passages)
 
 
+def _subject_missing(query: str, passages: list[dict]) -> list[str]:
+    """Subject words that appear in the question and in none of the notes."""
+    terms = [
+        term
+        for term in _distinctive_terms(query)
+        if len(term) >= 6 or term in _SHORT_SUBJECT or _is_anchor(term)
+    ]
+    if not terms:
+        return []
+    blob = "\n".join(str(item.get("text") or "") for item in passages).lower()
+    missing = [term for term in terms if term not in blob]
+    if missing and len(missing) == len(terms):
+        return missing
+    return []
+
+
 def answer_from_passages(draft: str, query: str, passages: list[dict]) -> str:
     """Keep a reply that stays inside the closest note. Otherwise quote that note."""
     quote = _from_notes(query, passages)
+    missing = _subject_missing(query, passages)
+    if missing and quote:
+        return f'The notes do not use the word "{missing[0]}." The closest teaching is {quote}'
     cleaned = _without_illustration(_without_refusal_sentences(draft), query)
     if not passages:
         return (cleaned or draft or "").strip()
