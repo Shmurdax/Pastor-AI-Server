@@ -318,6 +318,14 @@ class SermonSearchTests(APITestCase):
                 "rerank_score": 0.013,
             },
             {
+                "title": "Fire",
+                "text": (
+                    "The couple in divorce court says the fire has gone out of our relationship! "
+                    "What are the goals of the fire department?"
+                ),
+                "rerank_score": 0.01,
+            },
+            {
                 "title": "Home Improvement",
                 "text": "More than 50% of marriages end in divorce. Make a deliberate commitment.",
                 "rerank_score": 0.001,

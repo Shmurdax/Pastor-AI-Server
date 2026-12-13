@@ -776,42 +776,46 @@ def _usable_text(text: str, terms: list[str]) -> str:
     return raw
 
 
-def _anchor_focus(text: str, anchors: list[str]) -> tuple[int, float]:
-    """How specific the note's sentence is to the subject word."""
+_NEAR_TEACHING_RE = re.compile(
+    r"\b(?:should|must|commitment|forever|vow|vows|permitted|undefiled|covenant|boundary)\b",
+    re.IGNORECASE,
+)
+
+
+def _anchor_focus(text: str, anchors: list[str]) -> tuple[int, int]:
+    """The longest subject word in the note, and whether a real teaching sits beside it."""
     usable = " ".join(_usable_text(text, anchors).split())
     if not usable:
-        return 0, 0.0
-    from .quote_chunking import split_sentences
-
+        return 0, 0
     longest = 0
-    density = 0.0
-    sentences = split_sentences(usable) or [usable]
-    for sentence in sentences:
-        hits = [term for term in anchors if _has_term(sentence, term)]
-        if not hits:
-            continue
-        words = re.findall(r"[A-Za-z0-9']+", sentence)
-        if not words:
-            continue
-        longest = max(longest, max(len(term) for term in hits))
-        density = max(density, len(hits) / len(words))
-    return longest, density
+    teaching = 0
+    for term in anchors:
+        for match in re.finditer(_term_pattern(term), usable, re.IGNORECASE):
+            before = usable[match.start() - 1 : match.start()]
+            after = usable[match.end() : match.end() + 1]
+            if before == "-" or after == "-":
+                continue
+            longest = max(longest, len(term))
+            window = usable[max(0, match.start() - 80) : match.end() + 400]
+            if _NEAR_TEACHING_RE.search(window):
+                teaching = 1
+    return longest, teaching
 
 
 def _passage_rank(item: dict, terms: list[str]) -> tuple:
     """A note that names the subject outranks a neighbor that only shares the theme.
 
-    A confident cross-encoder score leads. When every score is noise, the
-    sentence that is actually about the subject word leads instead.
+    A confident cross-encoder score leads. When every score is noise, the note
+    whose subject sentence carries a real teaching leads instead of a metaphor.
     """
     anchors = [term for term in terms if _is_anchor(term)]
     has = 1 if anchors and _names_subject(item, anchors) else 0
-    longest, density = _anchor_focus(item.get("text") or "", anchors) if has else (0, 0.0)
+    longest, teaching = _anchor_focus(item.get("text") or "", anchors) if has else (0, 0)
     rerank = float(item["rerank_score"]) if "rerank_score" in item else None
     if rerank is not None and rerank >= 0.02:
-        return (has, 1, rerank, longest, density)
+        return (has, 1, rerank, longest, teaching)
     cosine = float(item.get("score") or 0.0)
-    return (has, 0, longest, density, rerank if rerank is not None else cosine)
+    return (has, 0, longest, teaching, rerank if rerank is not None else cosine)
 
 
 def _better_passage(current: dict | None, incoming: dict) -> dict:
