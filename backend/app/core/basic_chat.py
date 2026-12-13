@@ -189,14 +189,26 @@ def _vector_passages(client, collection: str, embeddings, text: str, limit: int)
     return _passages_from_hits(_search_qdrant(client, collection, vector, limit))
 
 
-def _order_by_rerank(query: str, passages: list[dict]) -> tuple[list[dict], int]:
+def _names_subject(item: dict, anchors: list[str]) -> bool:
+    usable = _usable_text(item.get("text") or "", anchors)
+    return any(_has_term(usable, term) for term in anchors)
+
+
+def _order_by_rerank(
+    query: str,
+    passages: list[dict],
+    anchors: list[str] | None = None,
+) -> tuple[list[dict], int]:
     """Keep chunks the cross-encoder scores as answering the question.
 
-    A reranker failure keeps cosine order and drops nothing, so a sidecar
-    outage does not blank every reply.
+    A note that uses the subject's own word is kept even when its score is
+    low, because that wording is the closest teaching. A reranker failure
+    keeps cosine order and drops nothing, so a sidecar outage does not blank
+    every reply.
     """
     if not passages:
         return [], 0
+    keep_terms = [term for term in (anchors or []) if _is_anchor(term)]
     scores = _rerank_scores(query, passages)
     if scores is None or len(scores) != len(passages):
         ordered = sorted(passages, key=lambda item: float(item.get("score") or 0.0), reverse=True)
@@ -208,7 +220,7 @@ def _order_by_rerank(query: str, passages: list[dict]) -> tuple[list[dict], int]
     for score, item in ranked:
         scored = dict(item)
         scored["rerank_score"] = float(score)
-        if float(score) >= floor:
+        if float(score) >= floor or _names_subject(scored, keep_terms):
             kept.append(scored)
         else:
             dropped += 1
@@ -251,28 +263,30 @@ def retrieve_passages(query: str, *, top_k: int = DEFAULT_TOP_K, include_debug: 
                 current = merged.get(key)
                 if current is None or passage["score"] > current["score"]:
                     merged[key] = passage
+        for passage in _keyword_passages(client, collection, _distinctive_terms(text)):
+            key = (passage["title"], passage["text"])
+            if key not in merged:
+                merged[key] = passage
     floor = _min_score()
     kept = [item for item in merged.values() if float(item.get("score") or 0.0) >= floor]
     dropped = len(merged) - len(kept)
+    terms = _distinctive_terms(text)
     rerank_queries = [item for item in (text, subject) if item]
-    ordered, rerank_dropped = _order_by_rerank(rerank_queries[0] if rerank_queries else text, kept)
+    ordered, rerank_dropped = _order_by_rerank(
+        rerank_queries[0] if rerank_queries else text,
+        kept,
+        terms,
+    )
     if len(rerank_queries) > 1 and kept:
         by_key = {(item.get("title"), item.get("text")): item for item in ordered}
         for extra in rerank_queries[1:]:
-            extra_ordered, extra_dropped = _order_by_rerank(extra, kept)
+            extra_ordered, extra_dropped = _order_by_rerank(extra, kept, terms)
             rerank_dropped = max(rerank_dropped, extra_dropped)
             for item in extra_ordered:
                 key = (item.get("title"), item.get("text"))
-                current = by_key.get(key)
-                current_score = float((current or {}).get("rerank_score") or (current or {}).get("score") or 0)
-                item_score = float(item.get("rerank_score") or item.get("score") or 0)
-                if current is None or item_score > current_score:
-                    by_key[key] = item
-        ordered = sorted(
-            by_key.values(),
-            key=lambda item: float(item.get("rerank_score") or item.get("score") or 0),
-            reverse=True,
-        )
+                by_key[key] = _better_passage(by_key.get(key), item)
+        ordered = list(by_key.values())
+    ordered = sorted(ordered, key=lambda item: _passage_rank(item, terms), reverse=True)
     passages = ordered[:top_k]
     logger.warning(
         "sermon_search elapsed_ms=%s searches=%s kept=%s dropped=%s rerank_dropped=%s titles=%s",
@@ -506,7 +520,8 @@ def _truncate_for_prompt(text: str, focus: str = "") -> str:
     if len(text) <= limit:
         return text
     lowered = text.lower()
-    positions = [lowered.find(term) for term in _query_terms(focus) if term in lowered]
+    focus_terms = list(_query_terms(focus)) + _distinctive_terms(focus)
+    positions = [lowered.find(term) for term in focus_terms if term and term in lowered]
     if positions:
         start = max(0, min(positions) - limit // 3)
         return _clip_window(text, start, limit)
@@ -631,29 +646,319 @@ def _without_refusal_sentences(answer: str) -> str:
     return " ".join(kept).strip()
 
 
-def _from_notes(query: str, passages: list[dict]) -> str:
-    """Quote the closest notes when the model only produced a refusal."""
-    terms = [
-        word.lower()
-        for word in re.findall(r"[A-Za-z0-9']+", query or "")
-        if len(word) >= 3 and word.lower() not in _SUBJECT_STOP
-    ]
+_COMMON_SUBJECT = {
+    "already",
+    "answer",
+    "believe",
+    "believer",
+    "biblical",
+    "bible",
+    "calls",
+    "carrying",
+    "choice",
+    "choices",
+    "choose",
+    "chosen",
+    "christ",
+    "christian",
+    "christians",
+    "church",
+    "congregation",
+    "couple",
+    "couples",
+    "culture",
+    "explain",
+    "follow",
+    "god",
+    "grace",
+    "jesus",
+    "kindness",
+    "life",
+    "lives",
+    "living",
+    "love",
+    "loved",
+    "marriage",
+    "member",
+    "name",
+    "names",
+    "notes",
+    "outside",
+    "pastor",
+    "people",
+    "permitted",
+    "person",
+    "practice",
+    "respond",
+    "response",
+    "scripture",
+    "should",
+    "something",
+    "still",
+    "teach",
+    "teaching",
+    "together",
+    "treat",
+    "truth",
+    "wants",
+    "woman",
+    "women",
+}
+_SHORT_SUBJECT = {"gay", "sex"}
+_ANCHORS = {
+    "abortion",
+    "divorce",
+    "euthanasia",
+    "fornication",
+    "gay",
+    "homosexual",
+    "pornography",
+    "pronoun",
+    "pronouns",
+    "sex",
+    "suicide",
+    "transgender",
+}
+_OTHER_SOURCE_RE = re.compile(r"(?i)the following is from|from the [^.]{0,80}website")
+_DECK_LINE_RE = re.compile(
+    r"(?i)(blue denotes|brown denotes|instructions to technician|"
+    r"place on the screen|power ?point slide)"
+)
+_INVENTED_STEPS = ("anoint", "bind the power", "simple outline", "spirit of infirmity")
 
-    def overlap(item: dict) -> int:
-        text = (item.get("text") or "").lower()
-        return sum(1 for term in terms if term in text)
 
-    blocks = []
-    for item in sorted(passages, key=overlap, reverse=True)[:2]:
-        title = (item.get("title") or "the notes").strip()
-        text = (item.get("text") or "").strip()
-        if not text:
+def _distinctive_terms(query: str) -> list[str]:
+    """Subject words worth a keyword lookup. Pastoral framing is left out."""
+    seen: list[str] = []
+    for word in re.findall(r"[A-Za-z0-9']+", query or ""):
+        low = word.lower().strip("'")
+        if not low or low in seen or low in _SUBJECT_STOP or low in _COMMON_SUBJECT:
             continue
-        snippet = text[:700]
-        if len(text) > 700:
-            snippet = snippet.rsplit(" ", 1)[0]
-        blocks.append(f'In "{title}," the notes say: {snippet}')
-    return "\n\n".join(blocks).strip()
+        if len(low) >= 5 or low in _SHORT_SUBJECT:
+            seen.append(low)
+    seen.sort(key=len, reverse=True)
+    return seen[:3]
+
+
+def _is_anchor(term: str) -> bool:
+    base = term[:-1] if term.endswith("s") and len(term) > 4 else term
+    return term in _ANCHORS or base in _ANCHORS
+
+
+def _term_pattern(term: str) -> str:
+    return rf"\b{re.escape(term)}(?:ed|s|d)?\b"
+
+
+def _has_term(text: str, term: str) -> bool:
+    """True when the subject word appears, not inside a hyphenated pronunciation."""
+    if not text or not term:
+        return False
+    for match in re.finditer(_term_pattern(term), text, re.IGNORECASE):
+        before = text[match.start() - 1 : match.start()]
+        after = text[match.end() : match.end() + 1]
+        if before == "-" or after == "-":
+            continue
+        return True
+    return False
+
+
+def _usable_text(text: str, terms: list[str]) -> str:
+    """Drop a block the notes attribute to another website."""
+    raw = text or ""
+    marker = _OTHER_SOURCE_RE.search(raw)
+    if not marker or not terms:
+        return raw
+    before = raw[: marker.start()]
+    if any(_has_term(before, term) for term in terms):
+        return before
+    if any(_has_term(raw[marker.end() :], term) for term in terms):
+        return ""
+    return raw
+
+
+def _passage_rank(item: dict, terms: list[str]) -> tuple:
+    """A note that names the subject outranks a neighbor that only shares the theme."""
+    anchors = [term for term in terms if _is_anchor(term)]
+    usable = _usable_text(item.get("text") or "", anchors)
+    has = 1 if anchors and any(_has_term(usable, term) for term in anchors) else 0
+    if "rerank_score" in item:
+        return (has, 1, float(item.get("rerank_score") or 0.0))
+    return (has, 0, float(item.get("score") or 0.0))
+
+
+def _better_passage(current: dict | None, incoming: dict) -> dict:
+    """Keep a cross-encoder score. A cosine score never replaces one."""
+    if current is None:
+        return incoming
+    current_has = "rerank_score" in current
+    incoming_has = "rerank_score" in incoming
+    if incoming_has and not current_has:
+        return incoming
+    if current_has and not incoming_has:
+        return current
+
+    def value(item: dict, has: bool) -> float:
+        if has:
+            return float(item.get("rerank_score") or 0.0)
+        return float(item.get("score") or 0.0)
+
+    if value(incoming, incoming_has) > value(current, current_has):
+        return incoming
+    return current
+
+
+def _keyword_passages(client, collection: str, terms: list[str]) -> list[dict]:
+    """Chunks that contain the subject word, including when embeddings miss them."""
+    if not terms:
+        return []
+    from qdrant_client.models import FieldCondition, Filter, MatchAny, MatchText
+
+    queries: list[str] = []
+    for term in terms:
+        queries.append(term)
+        if len(term) >= 8 and not term.endswith("ed"):
+            queries.append(f"{term}ed")
+    found: list[dict] = []
+    seen: set[tuple[str, str]] = set()
+    for term in queries[:4]:
+        query_filter = Filter(
+            must=[
+                FieldCondition(key="chunk_kind", match=MatchAny(any=list(SEARCH_CHUNK_KINDS))),
+                FieldCondition(key="text", match=MatchText(text=term)),
+            ]
+        )
+        try:
+            points, _offset = client.scroll(
+                collection_name=collection,
+                scroll_filter=query_filter,
+                limit=8,
+                with_payload=True,
+            )
+        except Exception:
+            logger.warning("Keyword sermon search failed", exc_info=True)
+            continue
+        for point in points or []:
+            payload = getattr(point, "payload", None) or {}
+            text = _passage_text(payload)
+            title = _passage_title(payload)
+            if not text:
+                continue
+            key = (title, text)
+            if key in seen:
+                continue
+            seen.add(key)
+            found.append(
+                {
+                    "title": title,
+                    "text": text,
+                    "score": _min_score(),
+                    "file_hash": str(payload.get("file_hash") or "").strip(),
+                }
+            )
+    return found
+
+
+def _excerpt(text: str, terms: list[str]) -> str:
+    """The sentences around the subject word, or the closest teaching sentence."""
+    usable = " ".join(_usable_text(text, terms).split())
+    if not usable:
+        return ""
+    anchors = [term for term in terms if _is_anchor(term)]
+    positions = []
+    for term in anchors:
+        for match in re.finditer(_term_pattern(term), usable, re.IGNORECASE):
+            before = usable[match.start() - 1 : match.start()]
+            after = usable[match.end() : match.end() + 1]
+            if before == "-" or after == "-":
+                continue
+            positions.append(match.start())
+            break
+    if positions:
+        start = min(positions)
+        window_start = max(0, start - 220)
+        if window_start:
+            space = usable.rfind(" ", 0, window_start + 30)
+            if space > 0:
+                window_start = space + 1
+        window = usable[window_start : start + 420].strip()
+        if len(usable) > start + 420:
+            clipped = window.rsplit(" ", 1)[0]
+            window = clipped or window
+        window = _DECK_LINE_RE.sub("", window).strip(" -;:")
+        return window
+    from .note_priority import thesis_sentence_score
+    from .quote_chunking import split_sentences
+
+    sentences = [
+        sentence
+        for sentence in split_sentences(usable)
+        if not _DECK_LINE_RE.search(sentence) and len(sentence) >= 40
+    ]
+    if not sentences:
+        return ""
+    picked = sorted(sentences, key=thesis_sentence_score, reverse=True)
+    kept = [sentence for sentence in picked if thesis_sentence_score(sentence) > 0][:2]
+    return " ".join(kept or picked[:1])[:500].strip()
+
+
+def _from_notes(query: str, passages: list[dict]) -> str:
+    """Quote the note that names the subject, or the closest teaching when none does."""
+    terms = _distinctive_terms(query)
+    ranked = sorted(passages, key=lambda item: _passage_rank(item, terms), reverse=True)
+    for item in ranked:
+        excerpt = _excerpt(item.get("text") or "", terms)
+        if not excerpt:
+            continue
+        title = (item.get("title") or "the notes").strip()
+        return f'In "{title}," the notes say: {excerpt}'
+    return ""
+
+
+def _word_grams(text: str) -> set[str]:
+    words = re.findall(r"[a-z0-9']+", (text or "").lower())
+    return {" ".join(words[index : index + 4]) for index in range(max(0, len(words) - 3))}
+
+
+def _shares_wording(answer: str, quote: str) -> bool:
+    """The reply repeats the note, and does not add a method the note does not state."""
+    if not (_word_grams(answer) & _word_grams(quote)):
+        return False
+    source = (quote or "").lower()
+    lowered = (answer or "").lower()
+    return not any(phrase in lowered and phrase not in source for phrase in _INVENTED_STEPS)
+
+
+def _quote_names_anchor(quote: str, query: str) -> bool:
+    return any(
+        _has_term(quote, term)
+        for term in _distinctive_terms(query)
+        if _is_anchor(term)
+    )
+
+
+def _overlaps_passage(answer: str, passages: list[dict]) -> bool:
+    grams = _word_grams(answer)
+    return any(grams & _word_grams(item.get("text") or "") for item in passages)
+
+
+def answer_from_passages(draft: str, query: str, passages: list[dict]) -> str:
+    """Keep a reply that stays inside the closest note. Otherwise quote that note."""
+    quote = _from_notes(query, passages)
+    cleaned = _without_refusal_sentences(draft)
+    if not passages:
+        return (cleaned or draft or "").strip()
+    if not cleaned:
+        return quote
+    names_subject = bool(quote) and _quote_names_anchor(quote, query)
+    if names_subject:
+        return cleaned if _shares_wording(cleaned, quote) else quote
+    invented = any(
+        phrase in cleaned.lower() and phrase not in (quote or "").lower()
+        for phrase in _INVENTED_STEPS
+    )
+    if not invented and (_shares_wording(cleaned, quote) or _overlaps_passage(cleaned, passages)):
+        return cleaned
+    return quote or cleaned
 
 
 def stream_llm_tokens(
@@ -664,26 +969,8 @@ def stream_llm_tokens(
 ) -> Iterator[str]:
     """Yield one reply grounded in the sermon excerpts."""
     messages = pastoral_messages(query, passages, history, scripture)
-    parts = list(stream_message_tokens(messages, max_tokens=600, temperature=0.2))
-    answer = "".join(parts)
-    if passages and _refuses(answer):
-        messages = messages + [
-            {"role": "assistant", "content": answer},
-            {
-                "role": "user",
-                "content": (
-                    "Rewrite that answer so every sentence teaches from the excerpts. "
-                    "Delete every sentence that says the notes or excerpts do not contain, "
-                    "address, mention, or support the subject."
-                ),
-            },
-        ]
-        parts = list(stream_message_tokens(messages, max_tokens=600, temperature=0.2))
-        answer = "".join(parts)
-    cleaned = _without_refusal_sentences(answer)
-    if not cleaned and passages:
-        cleaned = _from_notes(query, passages)
-    yield cleaned or answer
+    answer = "".join(stream_message_tokens(messages, max_tokens=600, temperature=0.2))
+    yield answer_from_passages(answer, query, passages)
 
 
 def stream_message_tokens(

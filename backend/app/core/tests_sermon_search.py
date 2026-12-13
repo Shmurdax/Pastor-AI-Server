@@ -13,7 +13,9 @@ from api.models import Profile
 from core.basic_chat import (
     REFUSAL,
     SEARCH_CHUNK_KINDS,
+    _from_notes,
     _search_qdrant,
+    answer_from_passages,
     pastoral_messages,
     retrieve_passages,
     subject_query,
@@ -29,7 +31,7 @@ def _search_doubles(query_fn, rerank=None):
         "core.embeddings_utils.get_embeddings", return_value=object()
     ), patch("qdrant_client.QdrantClient", return_value=object()), patch(
         "core.basic_chat._vector_passages", side_effect=query_fn
-    ), patch(
+    ), patch("core.basic_chat._keyword_passages", return_value=[]), patch(
         "core.basic_chat._rerank_scores", return_value=rerank
     ):
         yield
@@ -176,6 +178,134 @@ class SermonSearchTests(APITestCase):
         self.assertIn("The Beatitudes", user)
         self.assertNotIn("study_sermon_draft", system)
         self.assertNotIn("pastoral_chat", system)
+
+    def test_a_note_that_names_the_subject_outranks_a_neighbor(self):
+        altar = {
+            "title": "Altar",
+            "text": "Anoint the respondent with oil and bind the power of sickness.",
+            "score": 0.8,
+            "file_hash": "a",
+        }
+        note = {
+            "title": "Defining Marriage",
+            "text": "How do we respond to people who say that they were born gay?",
+            "score": 0.55,
+            "file_hash": "b",
+        }
+
+        def rerank(_query, passages):
+            return [0.4 if "gay" in (item.get("text") or "").lower() else 0.01 for item in passages]
+
+        with patch("core.basic_chat._keyword_passages", return_value=[note]), patch(
+            "core.basic_chat._rerank_scores", side_effect=rerank
+        ), patch("core.basic_chat._vector_passages", return_value=[altar]), patch(
+            "qdrant_client.QdrantClient", return_value=object()
+        ), patch("core.embeddings_utils.get_embeddings", return_value=object()), patch(
+            "core.scripture_expand._chapter_verses", return_value={}
+        ):
+            found = retrieve_passages(
+                "A church member says they are gay and asks if they can still follow Jesus. "
+                "How should I answer?"
+            )
+        self.assertEqual(found[0]["title"], "Defining Marriage")
+
+    def test_a_failed_subject_rerank_does_not_replace_the_real_scores(self):
+        hits = [
+            {"title": "First", "text": "alpha sermon note about prayer.", "score": 0.9, "file_hash": "a"},
+            {"title": "Second", "text": "beta sermon note about prayer.", "score": 0.6, "file_hash": "b"},
+        ]
+        calls = {"n": 0}
+
+        def rerank(_query, _passages):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return [0.05, 0.4]
+            return None
+
+        with patch("core.basic_chat._keyword_passages", return_value=[]), patch(
+            "core.basic_chat._rerank_scores", side_effect=rerank
+        ), patch("core.basic_chat._vector_passages", return_value=hits), patch(
+            "qdrant_client.QdrantClient", return_value=object()
+        ), patch("core.embeddings_utils.get_embeddings", return_value=object()), patch(
+            "core.scripture_expand._chapter_verses", return_value={}
+        ):
+            found = retrieve_passages("How do I help a believer who says they are trapped in pornography?")
+        self.assertEqual(found[0]["title"], "Second")
+        self.assertIn("rerank_score", found[0])
+
+    def test_the_quote_uses_the_sentence_that_names_the_subject(self):
+        passages = [
+            {
+                "title": "Altar",
+                "text": "Anoint the respondent with oil. Bind the power of sickness and disease.",
+                "rerank_score": 0.4,
+            },
+            {
+                "title": "Breakthrough Anointing",
+                "text": "Are you still fighting pornography? By my God I can leap over a wall.",
+                "rerank_score": 0.05,
+            },
+        ]
+        quote = _from_notes(
+            "How do I help a believer who says they are trapped in pornography?",
+            passages,
+        )
+        self.assertIn("Breakthrough Anointing", quote)
+        self.assertIn("fighting pornography", quote)
+        self.assertNotIn("Bind the power", quote)
+
+    def test_a_quoted_website_is_not_taught_as_the_note(self):
+        passages = [
+            {
+                "title": "It Is Time for Renewal",
+                "text": (
+                    "What I don't believe in is that agenda. "
+                    "(the following is from the Black Lives Matter website) "
+                    "We make space for transgender brothers and sisters to participate and lead."
+                ),
+                "rerank_score": 0.9,
+            },
+            {
+                "title": "Defining Marriage",
+                "text": (
+                    "All of us are God's creation whether homosexual or transgendered. "
+                    "Being a child of God is a choice to follow Him."
+                ),
+                "rerank_score": 0.2,
+            },
+        ]
+        quote = _from_notes(
+            "How should a pastor respond when someone says they are transgender?",
+            passages,
+        )
+        self.assertIn("Defining Marriage", quote)
+        self.assertIn("choice to follow Him", quote)
+        self.assertNotIn("make space", quote)
+
+    def test_invented_steps_are_replaced_with_the_subject_sentence(self):
+        passages = [
+            {
+                "title": "Breakthrough Anointing",
+                "text": "Are you still fighting pornography? By my God I can leap over a wall.",
+                "rerank_score": 0.2,
+            }
+        ]
+        query = "How do I help a believer who says they are trapped in pornography?"
+        draft = (
+            "The process for helping uses a simple outline. "
+            "Anoint the respondent with oil and bind the power of sickness."
+        )
+        result = answer_from_passages(draft, query, passages)
+        self.assertIn("fighting pornography", result)
+        self.assertNotIn("bind the power", result)
+
+        kept = answer_from_passages(
+            "In Breakthrough Anointing, you are still fighting pornography, "
+            "and by my God I can leap over a wall.",
+            query,
+            passages,
+        )
+        self.assertIn("leap over a wall", kept)
 
 
 class SingleReplyAPITests(APITestCase):
