@@ -195,3 +195,20 @@ class ReplyLengthTests(unittest.TestCase):
         answer = answer_from_passages(draft, "Sermon notes on faithfulness", passages)
         self.assertIn("measure of faith", answer)
         self.assertNotIn("do not use the word", answer)
+
+    def test_a_shorter_word_does_not_hide_a_missing_subject(self):
+        from core.basic_chat import answer_from_passages
+
+        passages = [{
+            "title": "Stop Tithing",
+            "text": "Giving should be to a spouse what intimacy is to a married couple.",
+            "score": 0.8,
+        }]
+        draft = "In \"Stop Tithing,\" giving builds trust."
+        answer = answer_from_passages(
+            draft,
+            "What if my spouse has been unfaithful?",
+            passages,
+        )
+        self.assertIn('do not use the word "unfaithful."', answer)
+        self.assertNotIn("builds trust", answer)

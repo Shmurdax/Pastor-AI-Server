@@ -1026,9 +1026,9 @@ def _subject_missing(query: str, passages: list[dict]) -> list[str]:
     if not terms:
         return []
     blob = "\n".join(str(item.get("text") or "") for item in passages).lower()
-    missing = [term for term in terms if term not in blob]
-    if missing and len(missing) == len(terms):
-        return missing
+    subject = terms[0]
+    if subject not in blob:
+        return [subject]
     return []
 
 
