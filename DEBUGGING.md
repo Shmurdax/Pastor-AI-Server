@@ -33,6 +33,12 @@ Seen on Ron. Philippians 4 was interrupted by "God will deal with her." 1 Corint
 
 The verse and the sermon that discusses that verse are the answer. A retrieved note on a different passage may be used only when it speaks to the same point, and it must not be presented as what that verse says.
 
+### A figure of speech was quoted as the whole answer
+
+Seen on Ron. "What should a Christian believe about abortion?" came back as "Abort (kill) the vision (baby). Kill the host (mother)." The sermon *Timing and Your Vision* was in the prompt, including the womb, Isaiah 66:9, and the Damascus Road. Those lines are about a conceived vision. The model stopped on the one clause that says abort, baby, and mother.
+
+Include the sentences around a matching line. If that line is a figure of speech, say what it stands for. Do not answer with that clause alone.
+
 ### The illustration became the answer
 
 Seen on Don, Acts 2:1-4. The notes contain the wind, the fire, the Holy Spirit, and tongues. The reply led with "download a spiritual app" from the sermon hook in "Download This."

@@ -172,6 +172,7 @@ class SermonSearchTests(APITestCase):
         self.assertIn("name the title", system)
         self.assertIn("short paragraphs", system)
         self.assertIn("bullets", system)
+        self.assertIn("figure of speech", system)
         self.assertIn("closest to the question's subject", system)
         self.assertIn("Do not say the excerpts lack the subject", system)
         self.assertIn("Quote it as the verse", system)
