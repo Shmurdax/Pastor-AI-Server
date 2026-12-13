@@ -543,6 +543,21 @@ def _without_refusal_sentences(answer: str) -> str:
     return " ".join(kept).strip()
 
 
+def _from_notes(passages: list[dict]) -> str:
+    """Quote the closest notes when the model only produced a refusal."""
+    blocks = []
+    for item in passages[:2]:
+        title = (item.get("title") or "the notes").strip()
+        text = (item.get("text") or "").strip()
+        if not text:
+            continue
+        snippet = text[:700]
+        if len(text) > 700:
+            snippet = snippet.rsplit(" ", 1)[0]
+        blocks.append(f'In "{title}," the notes say: {snippet}')
+    return "\n\n".join(blocks).strip()
+
+
 def stream_llm_tokens(
     query: str,
     passages: list[dict],
@@ -568,6 +583,8 @@ def stream_llm_tokens(
         parts = list(stream_message_tokens(messages, max_tokens=600, temperature=0.2))
         answer = "".join(parts)
     cleaned = _without_refusal_sentences(answer)
+    if not cleaned and passages:
+        cleaned = _from_notes(passages)
     yield cleaned or answer
 
 
