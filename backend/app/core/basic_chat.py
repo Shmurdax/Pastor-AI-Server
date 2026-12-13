@@ -782,40 +782,48 @@ _NEAR_TEACHING_RE = re.compile(
 )
 
 
-def _anchor_focus(text: str, anchors: list[str]) -> tuple[int, int]:
-    """The longest subject word in the note, and whether a real teaching sits beside it."""
+def _anchor_focus(text: str, anchors: list[str]) -> tuple[int, int, int]:
+    """Longest subject word, whether that sentence teaches, and whether it is an analogy."""
     usable = " ".join(_usable_text(text, anchors).split())
     if not usable:
-        return 0, 0
+        return 0, 0, 0
+    from .quote_chunking import split_sentences
+
     longest = 0
     teaching = 0
-    for term in anchors:
-        for match in re.finditer(_term_pattern(term), usable, re.IGNORECASE):
-            before = usable[match.start() - 1 : match.start()]
-            after = usable[match.end() : match.end() + 1]
-            if before == "-" or after == "-":
-                continue
-            longest = max(longest, len(term))
-            window = usable[max(0, match.start() - 80) : match.end() + 400]
-            if _NEAR_TEACHING_RE.search(window):
-                teaching = 1
-    return longest, teaching
+    analogy = 0
+    sentences = split_sentences(usable) or [usable]
+    for index, sentence in enumerate(sentences):
+        hits = [term for term in anchors if _has_term(sentence, term)]
+        if not hits:
+            continue
+        longest = max(longest, max(len(term) for term in hits))
+        lowered = sentence.lower()
+        if "difference between" in lowered or "how about" in lowered:
+            analogy = 1
+        nearby = sentence
+        if index + 1 < len(sentences):
+            nearby = f"{sentence} {sentences[index + 1]}"
+        if _NEAR_TEACHING_RE.search(nearby):
+            teaching = 1
+    return longest, teaching, analogy
 
 
 def _passage_rank(item: dict, terms: list[str]) -> tuple:
     """A note that names the subject outranks a neighbor that only shares the theme.
 
-    A confident cross-encoder score leads. When every score is noise, the note
-    whose subject sentence carries a real teaching leads instead of a metaphor.
+    A confident cross-encoder score leads. When every score is noise, a direct
+    teaching outranks an analogy that only mentions the subject.
     """
     anchors = [term for term in terms if _is_anchor(term)]
     has = 1 if anchors and _names_subject(item, anchors) else 0
-    longest, teaching = _anchor_focus(item.get("text") or "", anchors) if has else (0, 0)
+    longest, teaching, analogy = _anchor_focus(item.get("text") or "", anchors) if has else (0, 0, 0)
     rerank = float(item["rerank_score"]) if "rerank_score" in item else None
+    direct = 1 - analogy
     if rerank is not None and rerank >= 0.02:
-        return (has, 1, rerank, longest, teaching)
+        return (has, 1, rerank, longest, direct, teaching)
     cosine = float(item.get("score") or 0.0)
-    return (has, 0, longest, teaching, rerank if rerank is not None else cosine)
+    return (has, 0, longest, direct, teaching, rerank if rerank is not None else cosine)
 
 
 def _better_passage(current: dict | None, incoming: dict) -> dict:
