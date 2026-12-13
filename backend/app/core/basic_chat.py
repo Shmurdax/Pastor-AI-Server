@@ -598,8 +598,8 @@ def pastoral_messages(
     ]
 
 
-def fit_pastoral_length(answer: str, limit: int = 1100) -> str:
-    """Keep a reply inside the short-answer limit."""
+def fit_pastoral_length(answer: str, limit: int = 6500) -> str:
+    """Keep a reply inside the answer limit. A full generation fits; a longer one ends on a sentence."""
     text = (answer or "").strip()
     if len(text) <= limit:
         return text
@@ -1010,7 +1010,7 @@ def stream_llm_tokens(
 ) -> Iterator[str]:
     """Yield one reply grounded in the sermon excerpts."""
     messages = pastoral_messages(query, passages, history, scripture)
-    answer = "".join(stream_message_tokens(messages, max_tokens=600, temperature=0.2))
+    answer = "".join(stream_message_tokens(messages, max_tokens=1400, temperature=0.2))
     yield answer_from_passages(answer, query, passages)
 
 

@@ -1,5 +1,6 @@
 import os
 import time
+import unittest
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
@@ -136,3 +137,34 @@ class BasicChatAPITests(APITestCase):
         self.assertEqual(res.status_code, 200)
         self.assertGreaterEqual(body.count(": keepalive"), 2)
         self.assertIn("Hello.", body)
+
+
+class ReplyLengthTests(unittest.TestCase):
+    def test_a_reply_past_the_old_ceiling_is_kept(self):
+        from core.basic_chat import fit_pastoral_length
+
+        sentence = "Worship is bringing the gift of ourselves to God. "
+        answer = sentence * 40
+        self.assertGreater(len(answer), 1100)
+        self.assertLess(len(answer), 6500)
+        self.assertEqual(fit_pastoral_length(answer), answer.strip())
+
+    def test_a_reply_past_the_new_ceiling_ends_on_a_sentence(self):
+        from core.basic_chat import fit_pastoral_length
+
+        sentence = "The notes say to serve as a demonstration of God's love. "
+        answer = sentence * 200
+        self.assertGreater(len(answer), 6500)
+        kept = fit_pastoral_length(answer)
+        self.assertLessEqual(len(kept), 6500)
+        self.assertTrue(kept.endswith("."))
+        self.assertGreater(len(kept), 200)
+
+    def test_generation_allows_fourteen_hundred_tokens(self):
+        from core.basic_chat import stream_llm_tokens
+
+        with patch(
+            "core.basic_chat.stream_message_tokens", return_value=iter(["A full note."])
+        ) as generate:
+            self.assertEqual(list(stream_llm_tokens("worship", [])), ["A full note."])
+        self.assertEqual(generate.call_args.kwargs["max_tokens"], 1400)
