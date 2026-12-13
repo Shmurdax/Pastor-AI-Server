@@ -612,6 +612,8 @@ _REFUSAL_MARKERS = (
     "does not mention",
     "i am unable",
     "i am sorry",
+    "i cannot",
+    "cannot provide",
     "no excerpt",
 )
 
