@@ -45,6 +45,12 @@ Seen on Don, Acts 2:1-4. The notes contain the wind, the fire, the Holy Spirit, 
 
 Answer from the spiritual teaching. Leave out a contemporary illustration or object lesson when the excerpts also state that teaching. On Don, a phone, app, computer, or motel hook is removed unless the question itself asks about that object.
 
+### Another subject was presented as the question
+
+Seen on Don. "What should a Christian believe about euthanasia?" was answered as a warning about voting for a pro-abortion candidate. "What if my spouse has been unfaithful?" was answered with a sentence about tithing. Those notes do not use the question's word.
+
+Say that the notes do not use that word, then give the closest teaching. Do not rename the other subject as the question.
+
 ### A passing mention outranked the sermon that teaches the subject
 
 Seen on Don. A fire sermon that mentioned "divorce court" as a comparison outranked the sermon that actually teaches marriage, covenant, and commitment.
