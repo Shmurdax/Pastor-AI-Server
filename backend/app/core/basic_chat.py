@@ -531,12 +531,35 @@ def _truncate_for_prompt(text: str, focus: str = "") -> str:
     return f"{clipped}…"
 
 
+_ILLUSTRATION_RE = re.compile(
+    r"\b(?:apps?|smartphones?|smart phones?|cell phones?|dumb phones?|computers?|motels?)\b",
+    re.IGNORECASE,
+)
+
+
+def _without_illustration(text: str, query: str) -> str:
+    """Drop a contemporary hook when the question is about the spiritual subject."""
+    raw = text or ""
+    if not raw or _ILLUSTRATION_RE.search(query or ""):
+        return raw
+    from .quote_chunking import split_sentences
+
+    sentences = split_sentences(raw)
+    if not sentences:
+        return raw
+    kept = [sentence for sentence in sentences if not _ILLUSTRATION_RE.search(sentence)]
+    if len(kept) == len(sentences):
+        return raw
+    return " ".join(kept).strip()
+
+
 def _passage_context(query: str, passages: list[dict]) -> str:
     blocks = []
     for index, passage in enumerate(passages, start=1):
-        blocks.append(
-            f"[{index}] {passage['title']}\n{_truncate_for_prompt(passage['text'], query)}"
-        )
+        text = _without_illustration(passage.get("text") or "", query)
+        if not text:
+            continue
+        blocks.append(f"[{index}] {passage['title']}\n{_truncate_for_prompt(text, query)}")
     return "\n\n".join(blocks)
 
 
@@ -572,6 +595,8 @@ def pastoral_messages(
         "not as a sermon note.\n"
         "Pick the excerpt whose wording is closest to the question's subject. "
         "Quote or closely paraphrase that teaching and name the title.\n"
+        "Answer from the spiritual teaching. Leave out a contemporary illustration "
+        "or object lesson when the excerpts also state that teaching.\n"
         "Stay inside those words. Do not turn a general method into steps for a "
         "subject the excerpt does not name. Do not add a policy or a list of steps "
         "the excerpt does not state.\n"
@@ -899,9 +924,9 @@ def _keyword_passages(client, collection: str, terms: list[str]) -> list[dict]:
     return found
 
 
-def _excerpt(text: str, terms: list[str]) -> str:
+def _excerpt(text: str, terms: list[str], query: str = "") -> str:
     """The sentences around the subject word, or the closest teaching sentence."""
-    usable = " ".join(_usable_text(text, terms).split())
+    usable = " ".join(_usable_text(_without_illustration(text, query), terms).split())
     if not usable:
         return ""
     anchors = [term for term in terms if _is_anchor(term)]
@@ -947,7 +972,7 @@ def _from_notes(query: str, passages: list[dict]) -> str:
     terms = _distinctive_terms(query)
     ranked = sorted(passages, key=lambda item: _passage_rank(item, terms), reverse=True)
     for item in ranked:
-        excerpt = _excerpt(item.get("text") or "", terms)
+        excerpt = _excerpt(item.get("text") or "", terms, query)
         if not excerpt:
             continue
         title = (item.get("title") or "the notes").strip()
@@ -985,7 +1010,7 @@ def _overlaps_passage(answer: str, passages: list[dict]) -> bool:
 def answer_from_passages(draft: str, query: str, passages: list[dict]) -> str:
     """Keep a reply that stays inside the closest note. Otherwise quote that note."""
     quote = _from_notes(query, passages)
-    cleaned = _without_refusal_sentences(draft)
+    cleaned = _without_illustration(_without_refusal_sentences(draft), query)
     if not passages:
         return (cleaned or draft or "").strip()
     if not cleaned:

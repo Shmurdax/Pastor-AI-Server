@@ -179,6 +179,36 @@ class SermonSearchTests(APITestCase):
         self.assertNotIn("study_sermon_draft", system)
         self.assertNotIn("pastoral_chat", system)
 
+    def test_a_contemporary_hook_is_left_out_of_a_spiritual_answer(self):
+        note = (
+            "Acts 2:1-4. When the Day of Pentecost had fully come, they were all "
+            "with one accord in one place. And suddenly there came a sound from "
+            "heaven, as of a rushing mighty wind. Then there appeared to them "
+            "divided tongues, as of fire. And they were all filled with the Holy "
+            "Spirit and began to speak with other tongues, as the Spirit gave them utterance. "
+            "Today I am going to be talking to you about downloading a spiritual app "
+            "that will enhance your walk with God. "
+            "You shall receive power when the Holy Spirit has come upon you."
+        )
+        passages = [{"title": "Download This", "text": note, "score": 0.8}]
+        query = "Bible Study: Acts 2:1-4"
+        shown = pastoral_messages(query, passages)[1]["content"]
+        self.assertNotIn("spiritual app", shown.lower())
+        self.assertIn("Holy Spirit", shown)
+        self.assertIn("other tongues", shown)
+        self.assertIn("spiritual teaching", pastoral_messages(query, passages)[0]["content"])
+        draft = (
+            'In "Download This," this moment is a time to download a spiritual app '
+            "that will enhance your walk with God."
+        )
+        answer = answer_from_passages(draft, query, passages)
+        self.assertNotIn("app", answer.lower())
+        self.assertTrue(
+            any(word in answer for word in ("Holy Spirit", "tongues", "Pentecost"))
+        )
+        asked = pastoral_messages("What did the sermon say about a phone app?", passages)
+        self.assertIn("spiritual app", asked[1]["content"].lower())
+
     def test_a_note_that_names_the_subject_outranks_a_neighbor(self):
         altar = {
             "title": "Altar",
