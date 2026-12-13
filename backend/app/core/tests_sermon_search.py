@@ -170,6 +170,8 @@ class SermonSearchTests(APITestCase):
         system = messages[0]["content"]
         user = messages[1]["content"]
         self.assertIn("name the title", system)
+        self.assertIn("short paragraphs", system)
+        self.assertIn("bullets", system)
         self.assertIn("closest to the question's subject", system)
         self.assertIn("Do not say the excerpts lack the subject", system)
         self.assertIn("Quote it as the verse", system)

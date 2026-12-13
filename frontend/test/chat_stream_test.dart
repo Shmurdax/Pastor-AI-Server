@@ -160,6 +160,20 @@ void main() {
     expect(messages.last.containsKey('localKey'), isFalse);
   });
 
+  test('a finished stream keeps every sentence already on screen', () {
+    const streamed =
+        'Worship abandons our own path.\n\n## Service\n\n- Service is worship.';
+    final kept = replyTextAfterStream(
+      streamed: streamed,
+      serverAnswer: 'Worship abandons our own path.',
+    );
+    expect(kept, streamed);
+    expect(
+      replyTextAfterStream(streamed: '', serverAnswer: 'A saved reply.'),
+      'A saved reply.',
+    );
+  });
+
   test('empty streaming bubble is replaced with serverError', () {
     final messages = <Map<String, dynamic>>[
       {'role': 'user', 'text': 'What is faith?'},

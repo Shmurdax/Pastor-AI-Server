@@ -74,6 +74,15 @@ List<ChatStreamEvent> consumeSseChunk(StringBuffer carry, String chunk) {
   return events;
 }
 
+/// Words already on screen stay. A saved copy must not delete them.
+String replyTextAfterStream({
+  required String streamed,
+  required String serverAnswer,
+}) {
+  if (streamed.trim().isEmpty) return serverAnswer;
+  return streamed;
+}
+
 bool isStreamingAiMessage(Map<String, dynamic> message) {
   return message['role'] == 'ai' && message['streaming'] == true;
 }

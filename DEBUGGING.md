@@ -11,6 +11,7 @@ A reply scores 5 when it answers the question, credits Don or Ron only with line
 - A reply that says Don or Ron taught a step, Greek word, protocol, or analogy that is not in the retrieved notes. The model may explain in its own voice. That explanation must not be credited to them and must not contradict the notes.
 - A short-answer cap that cuts a reply mid-list, or a filter that deletes every sentence that is not a verbatim overlap with the notes. Don generates up to 1,400 tokens and keeps a reply up to 6,500 characters. Ron keeps the model's own explanation and drops only a sentence that falsely attributes words to him.
 - Slide and technician directions in the answer, including "leave on screen," "place on screen," and "instructions to technician."
+- Replacing the on-screen reply with a shorter copy after streaming finishes. The saved reply is the same text the person already saw.
 
 ## Issues
 

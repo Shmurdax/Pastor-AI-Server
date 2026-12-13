@@ -604,7 +604,11 @@ def pastoral_messages(
         "Do not say the excerpts lack the subject. Do not say they do not contain, "
         "mention, address, or support an answer. Do not refuse.\n"
         "Do not invent a citation.\n"
-        "Write one clear answer. Stay warm and direct."
+        "Write a developed answer in your own arrangement. Stay warm. "
+        "Use short paragraphs with a blank line between them. "
+        "When the excerpts contain more than one point, give each point a short "
+        "heading and put its lines in bullets. You choose the order, the headings, "
+        "and the wording. Do not add a heading or a bullet the excerpts do not support."
     )
     return [
         {
