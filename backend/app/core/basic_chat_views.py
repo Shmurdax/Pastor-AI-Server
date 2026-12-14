@@ -33,6 +33,7 @@ from .basic_chat import (
     REFUSAL,
     fit_pastoral_length,
     history_block,
+    history_turn_limit,
     public_passages,
     retrieve_passages,
     search_text,
@@ -107,7 +108,7 @@ def _recent_turns(session_id: str, user):
     rows = ChatMessage.objects.filter(session_id=session_id)
     if getattr(user, "is_authenticated", False):
         rows = rows.filter(user=user)
-    found = list(rows.order_by("-id")[:2])
+    found = list(rows.order_by("-id")[: history_turn_limit()])
     found.reverse()
     return found
 

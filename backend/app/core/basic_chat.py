@@ -110,6 +110,17 @@ def vllm_model() -> str:
     return _env("VLLM_MODEL", "christianai") or "christianai"
 
 
+def _payload_position(payload: dict) -> int | None:
+    meta = payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {}
+    raw = payload.get("position")
+    if raw is None:
+        raw = meta.get("position")
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
+
+
 def _passage_title(payload: dict) -> str:
     meta = payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {}
     for key in ("title", "source", "source_name"):
@@ -149,6 +160,7 @@ def _passages_from_hits(hits) -> list[dict]:
                 "text": text,
                 "score": _hit_score(hit),
                 "file_hash": str(payload.get("file_hash") or "").strip(),
+                "position": _payload_position(payload),
             }
         )
     return passages
@@ -231,6 +243,75 @@ def _order_by_rerank(
     return kept, dropped
 
 
+def _sermon_words(passages: list[dict]) -> int:
+    return _reply_words("\n".join(str(item.get("text") or "") for item in passages))
+
+
+def _fill_thin_sermon(client, collection: str, passages: list[dict], terms: list[str]) -> list[dict]:
+    """When the hit is only a line, bring in more of that same sermon.
+
+    Every question uses this. A thin note cannot become a developed reply
+    until the rest of the sermon is in the prompt.
+    """
+    if not passages or _sermon_words(passages) >= 450 or not hasattr(client, "scroll"):
+        return passages
+    from qdrant_client.models import FieldCondition, Filter, MatchAny, MatchValue
+
+    seen = {(item.get("title"), item.get("text")) for item in passages}
+    added: list[dict] = []
+    for seed in passages:
+        file_hash = str(seed.get("file_hash") or "").strip()
+        if not file_hash:
+            continue
+        seed_at = seed.get("position")
+        try:
+            points, _offset = client.scroll(
+                collection_name=collection,
+                scroll_filter=Filter(
+                    must=[
+                        FieldCondition(key="chunk_kind", match=MatchAny(any=list(SEARCH_CHUNK_KINDS))),
+                        FieldCondition(key="file_hash", match=MatchValue(value=file_hash)),
+                    ]
+                ),
+                limit=24,
+                with_payload=True,
+            )
+        except Exception:
+            logger.warning("Same-sermon lookup failed", exc_info=True)
+            continue
+        ranked = []
+        for point in points or []:
+            payload = getattr(point, "payload", None) or {}
+            text = _passage_text(payload)
+            title = _passage_title(payload)
+            if not text or (title, text) in seen:
+                continue
+            position = _payload_position(payload)
+            hits = sum(1 for term in terms if term and term in text.lower())
+            if seed_at is None or position is None:
+                near = 0
+            else:
+                near = 1 if abs(position - seed_at) <= 3 else 0
+            if hits == 0 and near == 0:
+                continue
+            ranked.append((hits, near, -(position if position is not None else 0), {
+                "title": title,
+                "text": text,
+                "score": _min_score(),
+                "file_hash": file_hash,
+                "position": position,
+            }))
+        ranked.sort(key=lambda item: item[:3], reverse=True)
+        for _hits, _near, _pos, passage in ranked:
+            if (passage["title"], passage["text"]) in seen:
+                continue
+            seen.add((passage["title"], passage["text"]))
+            added.append(passage)
+            if len(added) >= 4 or _sermon_words(passages + added) >= 700:
+                return passages + added
+    return passages + added
+
+
 def retrieve_passages(query: str, *, top_k: int = DEFAULT_TOP_K, include_debug: bool = False):
     """Search sermons by the question and, when a verse is cited, by its wording."""
     from qdrant_client import QdrantClient
@@ -288,6 +369,8 @@ def retrieve_passages(query: str, *, top_k: int = DEFAULT_TOP_K, include_debug: 
         ordered = list(by_key.values())
     ordered = sorted(ordered, key=lambda item: _passage_rank(item, terms), reverse=True)
     passages = ordered[:top_k]
+    if searches:
+        passages = _fill_thin_sermon(client, collection, passages, terms)
     logger.warning(
         "sermon_search elapsed_ms=%s searches=%s kept=%s dropped=%s rerank_dropped=%s titles=%s",
         int((time.monotonic() - started) * 1000),
@@ -571,14 +654,42 @@ def search_text(query: str, prior_query: str = "") -> str:
     return query
 
 
+def history_turn_limit() -> int:
+    raw = _env("CHAT_MAX_HISTORY_TURNS", "12") or "12"
+    try:
+        return max(1, min(int(raw), 24))
+    except ValueError:
+        return 12
+
+
+def history_char_limit() -> int:
+    """How much earlier chat is sent with the next question.
+
+    The pod's model window is a few thousand tokens. This budget fills most
+    of what is left after the sermon excerpts.
+    """
+    raw = _env("CHAT_MAX_HISTORY_CHARS", "12000") or "12000"
+    try:
+        return max(400, min(int(raw), 16000))
+    except ValueError:
+        return 12000
+
+
 def history_block(turns: list[tuple[str, str]]) -> str:
-    parts = []
-    for query, answer in turns[-2:]:
+    budget = history_char_limit()
+    chosen = []
+    used = 0
+    for query, answer in reversed(turns[-history_turn_limit() :]):
         clipped = (answer or "").strip()
-        if len(clipped) > 1800:
-            clipped = clipped[:1800].rsplit(" ", 1)[0]
-        parts.append(f"Pastor: {query}\nAssistant: {clipped}")
-    return "\n\n".join(parts)
+        if len(clipped) > 2200:
+            clipped = clipped[:2200].rsplit(" ", 1)[0]
+        block = f"Pastor: {query}\nAssistant: {clipped}"
+        if chosen and used + len(block) > budget:
+            break
+        chosen.append(block)
+        used += len(block)
+    chosen.reverse()
+    return "\n\n".join(chosen)
 
 
 def pastoral_messages(
@@ -612,7 +723,8 @@ def pastoral_messages(
         "Do not invent a citation.\n"
         "Write a full answer in your own arrangement. Stay warm. "
         "Use several short paragraphs with a blank line between them. "
-        "Do not stop after one sentence or a one-line definition. "
+        "Do not stop after one sentence, one verse, or a one-line definition. "
+        "When the excerpts continue, use those later points too. "
         "When the excerpts contain more than one point, put a short bold heading "
         "on its own line, then a blank line, then the paragraph for that point. "
         "Put each bullet on its own line starting with a hyphen, and use bullets when there is more than one line. "
@@ -939,6 +1051,7 @@ def _keyword_passages(client, collection: str, terms: list[str]) -> list[dict]:
                     "text": text,
                     "score": _min_score(),
                     "file_hash": str(payload.get("file_hash") or "").strip(),
+                    "position": _payload_position(payload),
                 }
             )
     return found
@@ -1316,7 +1429,7 @@ def answer_from_passages(draft: str, query: str, passages: list[dict]) -> str:
     )
     if missing:
         chosen = cleaned if grounded and _reply_words(cleaned) >= 80 else (teaching or cleaned)
-    elif grounded and _reply_words(cleaned) >= 80:
+    elif grounded and _reply_words(cleaned) >= 140:
         chosen = cleaned
     elif grounded and teaching and _reply_words(teaching) > _reply_words(cleaned) + 25:
         chosen = f"{cleaned}\n\n{teaching}".strip() if cleaned else teaching

@@ -338,6 +338,49 @@ class ReplyLengthTests(unittest.TestCase):
         self.assertNotRegex(answer, r"(?<!\*)\*(?!\*)")
         self.assertLess(answer.index("**Ways to Stay Full of Joy**"), answer.index("To keep joy"))
 
+    def test_a_thin_sermon_brings_in_the_neighboring_chunk(self):
+        from core.basic_chat import _fill_thin_sermon
+
+        class Point:
+            def __init__(self, text, position):
+                self.payload = {
+                    "title": "Resurrection Moms",
+                    "text": text,
+                    "file_hash": "moms",
+                    "position": position,
+                    "chunk_kind": "sermon_quote",
+                }
+
+        class Client:
+            def scroll(self, **_kwargs):
+                return [
+                    Point("The father saw the son afar off.", 2),
+                    Point("A different sermon about tithing.", 9),
+                    Point("For this my son was dead and is alive again.", 4),
+                ], None
+
+        seed = [{
+            "title": "Resurrection Moms",
+            "text": "He was lost and is found.",
+            "file_hash": "moms",
+            "position": 3,
+            "score": 0.8,
+        }]
+        filled = _fill_thin_sermon(Client(), "sermon_brain", seed, ["prodigal", "son"])
+        blob = " ".join(item["text"] for item in filled)
+        self.assertIn("afar off", blob)
+        self.assertIn("alive again", blob)
+        self.assertNotIn("tithing", blob)
+
+    def test_history_keeps_later_turns_until_the_budget(self):
+        from core.basic_chat import history_block
+
+        turns = [(f"Question {index}", "Word " * 400) for index in range(8)]
+        block = history_block(turns)
+        self.assertIn("Question 7", block)
+        self.assertLess(len(block), 17000)
+        self.assertGreater(len(block), 2000)
+
     def test_a_clipped_word_and_an_editor_mark_stay_out_of_the_reply(self):
         from core.basic_chat import _plain_marks, shape_reply
 
