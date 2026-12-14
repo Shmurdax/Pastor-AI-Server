@@ -230,7 +230,9 @@ def grade(query: str, answer: str, passages: list[dict]) -> list[str]:
     if text[-1] not in ".!?\"”')" and not text.endswith((".", "!", "?")):
         issues.append("cut-off")
     if missing:
-        if f'do not use the word "{subject}"' not in lowered:
+        # The disclaimer puts the period inside the quotes: word "subject."
+        named = f'do not use the word "{subject}' in lowered
+        if not named:
             issues.append("wrong-subject")
         elif count < 70:
             issues.append("short")
