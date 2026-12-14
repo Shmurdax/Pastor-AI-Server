@@ -650,6 +650,32 @@ _POINTS_BACK = re.compile(
     r"\b(?:that|those|this|these|same|again|already|conversation|covered|left out)\b",
     re.IGNORECASE,
 )
+_FOLLOWUP_WORDS = {
+    "answer",
+    "chat",
+    "conversation",
+    "covered",
+    "explain",
+    "first",
+    "include",
+    "lesson",
+    "means",
+    "member",
+    "paragraphs",
+    "point",
+    "preach",
+    "preaching",
+    "quote",
+    "return",
+    "right",
+    "scripture",
+    "section",
+    "skipped",
+    "sunday",
+    "teaching",
+    "verse",
+    "whole",
+}
 
 
 def _prior_lines(prior_query: str | list[str]) -> list[str]:
@@ -675,8 +701,11 @@ def search_text(query: str, prior_query: str | list[str] = "") -> str:
             break
     if not named:
         return query
-    points_back = bool(_POINTS_BACK.search(query or ""))
-    if _distinctive_terms(query) and not points_back:
+    current = _distinctive_terms(query)
+    points_back = bool(_POINTS_BACK.search(query or "")) or (
+        bool(current) and all(term in _FOLLOWUP_WORDS for term in current)
+    )
+    if current and not points_back:
         return query
     return f"{named}\n{query}"
 

@@ -387,6 +387,12 @@ class ReplyLengthTests(unittest.TestCase):
         self.assertIn("tithing", fresh.lower())
         self.assertNotIn("prodigal", fresh.lower())
 
+        back = search_text(
+            "Return to your first answer and include the part you did not use.",
+            priors,
+        )
+        self.assertIn("prodigal son", back.lower())
+
     def test_history_keeps_later_turns_until_the_budget(self):
         from core.basic_chat import history_block
 
