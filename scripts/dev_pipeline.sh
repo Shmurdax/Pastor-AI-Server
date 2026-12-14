@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Development CPU pod: pull development, isolate, migrate, health-check, write a marker.
+# Rehearse this pod's channel, then write the marker promote_to_master.sh requires.
+# development on christian-ai-dev, response_testing on the reply-test pod.
 # Does not push and does not arm production.
 set -euo pipefail
 
@@ -7,29 +8,42 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=/dev/null
 source "$ROOT/scripts/git_channel.sh"
 # shellcheck source=/dev/null
+source "$ROOT/scripts/sync_git_channel.sh"
+# shellcheck source=/dev/null
 source "$ROOT/scripts/pod_profile.sh"
 
 WS="${WORKSPACE_ROOT:-$ROOT}"
-CHANNEL="$(pastor_git_channel "$WS")"
-[[ "$CHANNEL" == "development" ]] || {
-  echo "dev-pipeline: refusing because channel is $CHANNEL" >&2
-  exit 1
-}
+# Sticky resolve: a reply-test checkout stays on response_testing even when
+# the volume still carries the copied development channel and env.
+CHANNEL="$(pastor_resolve_git_channel "$WS")"
+case "$CHANNEL" in
+  development|response_testing) ;;
+  *)
+    echo "dev-pipeline: refusing because channel is $CHANNEL" >&2
+    exit 1
+    ;;
+esac
 
-if [[ "${DEV_PIPELINE_SKIP_ISOLATE:-0}" != "1" ]]; then
+# Isolation rewrites CPU_ONLY and VLLM_MODE for the development pod.
+# The reply-test pod keeps its own GPU runtime.
+if [[ "$CHANNEL" == "development" && "${DEV_PIPELINE_SKIP_ISOLATE:-0}" != "1" ]]; then
   bash "$ROOT/scripts/isolate_dev_env.sh"
 fi
 
 if [[ -d "$WS/.git" && "${DEV_PIPELINE_SKIP_PULL:-0}" != "1" ]]; then
-  git -C "$WS" fetch origin development
-  git -C "$WS" checkout -B development FETCH_HEAD
+  git -C "$WS" fetch origin "$CHANNEL"
+  git -C "$WS" checkout -B "$CHANNEL" FETCH_HEAD
 fi
 
-MODE="$(pastor_vllm_mode_name)"
-[[ "$MODE" == "serverless" ]] || {
-  echo "dev-pipeline: refusing local vLLM on the development pod" >&2
-  exit 1
-}
+# The development pod must stay on serverless vLLM. The reply-test pod
+# runs its own local model, so that gate does not apply there.
+if [[ "$CHANNEL" == "development" ]]; then
+  MODE="$(pastor_vllm_mode_name)"
+  [[ "$MODE" == "serverless" ]] || {
+    echo "dev-pipeline: refusing local vLLM on the development pod" >&2
+    exit 1
+  }
+fi
 
 # shellcheck disable=SC1091
 [[ -f "$WS/config.env" ]] && set -a && source "$WS/config.env" && set +a

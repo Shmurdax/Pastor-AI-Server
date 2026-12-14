@@ -204,12 +204,58 @@ if grep -q 'nothing to promote' "$promote"; then
   fail "promote must not exit before the manifest push"
 fi
 awk '
-  /git push "\$REMOTE" "\$REMOTE\/development:master"/ { branch = NR }
+  /git push "\$REMOTE" "\$REMOTE\/\$\{SOURCE_BRANCH\}:master"/ { branch = NR }
   /git push "\$REMOTE" "refs\/pastor\/manifests/ { manifest = NR }
   END {
     if (branch == 0 || manifest == 0 || manifest < branch) exit 1
   }
 ' "$promote" || fail "manifest push must follow the master push"
+grep -q 'response_testing' "$promote" || fail "promote must accept the reply-test branch"
+grep -q 'pastor_resolve_git_channel' "$promote" || fail "promote must use the sticky channel"
+grep -q 'merge-base --is-ancestor' "$promote" || fail "promote must require a fast-forward"
+if grep -q -- '--force' "$promote"; then
+  fail "promote must not force-push"
+fi
+pipeline="$ROOT/scripts/dev_pipeline.sh"
+grep -q 'pastor_resolve_git_channel' "$pipeline" || fail "dev pipeline must use the sticky channel"
+grep -q 'fetch origin "$CHANNEL"' "$pipeline" || fail "dev pipeline must fetch the pod channel"
+grep -q 'development|response_testing' "$pipeline" || fail "dev pipeline must rehearse response_testing"
+
+# A reply-test checkout stays on response_testing even when the copied
+# volume still names development. The dev pod still resolves to development.
+RT="$(mktemp -d)"
+git init -q -b response_testing "$RT"
+git -C "$RT" config user.email test@example.com
+git -C "$RT" config user.name test
+printf 'x\n' > "$RT/file"
+git -C "$RT" add file
+git -C "$RT" commit -qm init
+printf 'development\n' > "$RT/.git_channel"
+(
+  export PASTOR_GIT_BRANCH=development REPO_BRANCH=development
+  # shellcheck source=/dev/null
+  source "$ROOT/scripts/git_channel.sh"
+  # shellcheck source=/dev/null
+  source "$ROOT/scripts/sync_git_channel.sh"
+  [[ "$(pastor_resolve_git_channel "$RT")" == "response_testing" ]]
+) || fail "reply-test promote source must stay response_testing"
+DEV="$(mktemp -d)"
+git init -q -b development "$DEV"
+git -C "$DEV" config user.email test@example.com
+git -C "$DEV" config user.name test
+printf 'x\n' > "$DEV/file"
+git -C "$DEV" add file
+git -C "$DEV" commit -qm init
+printf 'development\n' > "$DEV/.git_channel"
+(
+  unset PASTOR_GIT_BRANCH REPO_BRANCH
+  # shellcheck source=/dev/null
+  source "$ROOT/scripts/git_channel.sh"
+  # shellcheck source=/dev/null
+  source "$ROOT/scripts/sync_git_channel.sh"
+  [[ "$(pastor_resolve_git_channel "$DEV")" == "development" ]]
+) || fail "dev pod promote source must stay development"
+rm -rf "$RT" "$DEV"
 
 grep -q '.flutter-sdk/bin' "$ROOT/scripts/prod_scheduled_deploy.sh" \
   || fail "scheduled deploy must put the Flutter SDK on PATH"
