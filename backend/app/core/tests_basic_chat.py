@@ -213,6 +213,32 @@ class ReplyLengthTests(unittest.TestCase):
         self.assertIn('do not use the word "unfaithful."', answer)
         self.assertNotIn("builds trust", answer)
 
+    def test_a_request_to_prepare_notes_is_not_a_missing_subject(self):
+        from core.basic_chat import answer_from_passages
+
+        passages = [{
+            "title": "The Cross and the Resurrection",
+            "text": (
+                "The cross is where Jesus paid for sin. "
+                "The resurrection is the proof that the payment was accepted. "
+                "Because the tomb is empty, the believer has a living hope."
+            ),
+            "score": 0.8,
+        }]
+        draft = (
+            "In \"The Cross and the Resurrection,\" the cross is where Jesus paid for sin. "
+            "The resurrection is the proof that the payment was accepted, and the empty tomb "
+            "gives the believer a living hope."
+        )
+        answer = answer_from_passages(
+            draft,
+            "Prepare a Bible study on the cross from Pastor Don's notes.",
+            passages,
+        )
+        self.assertNotIn('do not use the word "prepare."', answer)
+        self.assertNotIn('do not use the word "sermon."', answer)
+        self.assertIn("resurrection", answer.lower())
+
     def test_a_developed_paraphrase_is_not_replaced_by_the_short_window(self):
         from core.basic_chat import answer_from_passages
 

@@ -49,7 +49,7 @@ Answer from the spiritual teaching. Leave out a contemporary illustration or obj
 
 Seen on Don. "What should a Christian believe about euthanasia?" was answered as a warning about voting for a pro-abortion candidate. "What if my spouse has been unfaithful?" was answered with a sentence about tithing. Those notes do not use the question's word.
 
-Say that the notes do not use that word, then give the closest teaching. Do not rename the other subject as the question.
+Say that the notes do not use that word, then give the closest teaching. Do not rename the other subject as the question. A request word such as prepare, write, sermon, study, or handle is not the subject.
 
 ### A passing mention outranked the sermon that teaches the subject
 
