@@ -75,6 +75,8 @@ Seen on both. Don's saved reply was cut at 1,100 characters, so sermon notes sto
 
 Let the reply finish. Don's ceiling is 1,400 tokens and 6,500 characters, ending on a sentence only past that. Ron may explain in his assistant's own words. Attribute to Ron only what the notes say.
 
+A developed draft must stay. Do not replace it with the short window around one subject word. When the draft is only a sentence and the note continues, open the note out around that subject. A missing subject still says the notes do not use that word, then gives the closest teaching at length.
+
 ### Deck directions were quoted as the teaching
 
 Seen on Don. Answers included "(leave on screen until next slide)" and technician notes from the sermon file.

@@ -36,7 +36,7 @@ _QUERY_TERM_STOP = {
     "where",
     "would",
 }
-PASSAGE_PROMPT_CHARS = 1200
+PASSAGE_PROMPT_CHARS = 2400
 _SSE_FLUSH_PAD = " " * 4096
 _BROWSER_USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
@@ -609,11 +609,12 @@ def pastoral_messages(
         "Do not say the excerpts lack the subject. Do not say they do not contain, "
         "mention, address, or support an answer. Do not refuse.\n"
         "Do not invent a citation.\n"
-        "Write a developed answer in your own arrangement. Stay warm. "
-        "Use short paragraphs with a blank line between them. "
+        "Write a full answer in your own arrangement. Stay warm. "
+        "Use several short paragraphs with a blank line between them. "
+        "Do not stop after one sentence or a one-line definition. "
         "When the excerpts contain more than one point, give each point a short "
         "heading and put its lines in bullets. You choose the order, the headings, "
-        "and the wording. Do not add a heading or a bullet the excerpts do not support."
+        "and the wording. Do not add a heading, a bullet, or a point the excerpts do not support."
     )
     return [
         {
@@ -1016,6 +1017,75 @@ def _overlaps_passage(answer: str, passages: list[dict]) -> bool:
     return any(grams & _word_grams(item.get("text") or "") for item in passages)
 
 
+def _reply_words(text: str) -> int:
+    return len(re.findall(r"[A-Za-z0-9']+", text or ""))
+
+
+def _without_invented_sentences(answer: str, source: str) -> str:
+    """Drop a step the notes never state. Keep the rest of the reply."""
+    source_text = (source or "").lower()
+    kept = []
+    for sentence in re.split(r"(?<=[.!?])\s+", (answer or "").strip()):
+        lowered = sentence.lower()
+        if any(phrase in lowered and phrase not in source_text for phrase in _INVENTED_STEPS):
+            continue
+        if sentence:
+            kept.append(sentence)
+    return " ".join(kept).strip()
+
+
+def _restates_note(answer: str, passages: list[dict]) -> bool:
+    """A paraphrase still uses the note's own content words."""
+    blob = " ".join(str(item.get("text") or "") for item in passages).lower()
+    skip = _COMMON_SUBJECT | _SUBJECT_STOP
+    words = []
+    for word in re.findall(r"[a-z']{5,}", (answer or "").lower()):
+        if word in skip or word in words:
+            continue
+        words.append(word)
+    if len(words) < 4:
+        return False
+    return sum(1 for word in words if word in blob) >= 4
+
+
+def _teaching_window(text: str, terms: list[str]) -> str:
+    """Several sentences of the note, starting at the subject when it is named."""
+    from .quote_chunking import split_sentences
+
+    sentences = [
+        sentence
+        for sentence in split_sentences(text)
+        if sentence and not _DECK_LINE_RE.search(sentence) and len(sentence) >= 20
+    ]
+    if not sentences:
+        return ""
+    anchors = [term for term in terms if _is_anchor(term)] or list(terms)
+    start = 0
+    for index, sentence in enumerate(sentences):
+        if any(_has_term(sentence, term) for term in anchors):
+            start = max(0, index - 1)
+            break
+    window = " ".join(sentences[start : start + 10]).strip()
+    if len(window) > 1800:
+        window = window[:1800].rsplit(" ", 1)[0].rstrip(" ,;:-")
+    return window
+
+
+def _developed_teaching(query: str, passages: list[dict]) -> str:
+    """The closest note at length, for a reply that would otherwise be one line."""
+    terms = _distinctive_terms(query)
+    ranked = sorted(passages, key=lambda item: _passage_rank(item, terms), reverse=True)
+    for item in ranked:
+        raw = _without_illustration(item.get("text") or "", query)
+        usable = " ".join(_DECK_LINE_RE.sub(" ", _usable_text(raw, terms)).split()).strip()
+        window = _teaching_window(usable, terms)
+        if not window:
+            continue
+        title = (item.get("title") or "the notes").strip()
+        return f'In "{title}," the notes say: {window}'
+    return ""
+
+
 def _subject_missing(query: str, passages: list[dict]) -> list[str]:
     """Subject words that appear in the question and in none of the notes."""
     terms = [
@@ -1033,26 +1103,39 @@ def _subject_missing(query: str, passages: list[dict]) -> list[str]:
 
 
 def answer_from_passages(draft: str, query: str, passages: list[dict]) -> str:
-    """Keep a reply that stays inside the closest note. Otherwise quote that note."""
+    """Keep a developed reply that stays inside the notes.
+
+    A short subject window is not a substitute for that reply. When the draft
+    is only a sentence, the closest note is opened out around the subject.
+    """
     quote = _from_notes(query, passages)
+    source = "\n".join(str(item.get("text") or "") for item in passages)
     missing = _subject_missing(query, passages)
-    if missing and quote:
-        return f'The notes do not use the word "{missing[0]}." The closest teaching is {quote}'
-    cleaned = _without_illustration(_without_refusal_sentences(draft), query)
+    cleaned = _without_invented_sentences(
+        _without_illustration(_without_refusal_sentences(draft), query),
+        source,
+    )
+    teaching = _developed_teaching(query, passages) or quote
+    if missing and teaching:
+        return f'The notes do not use the word "{missing[0]}." The closest teaching is {teaching}'
     if not passages:
         return (cleaned or draft or "").strip()
-    if not cleaned:
-        return quote
-    names_subject = bool(quote) and _quote_names_anchor(quote, query)
-    if names_subject:
-        return cleaned if _shares_wording(cleaned, quote) else quote
-    invented = any(
-        phrase in cleaned.lower() and phrase not in (quote or "").lower()
-        for phrase in _INVENTED_STEPS
+    grounded = bool(cleaned) and (
+        _shares_wording(cleaned, quote or source)
+        or _overlaps_passage(cleaned, passages)
+        or _restates_note(cleaned, passages)
     )
-    if not invented and (_shares_wording(cleaned, quote) or _overlaps_passage(cleaned, passages)):
+    if grounded and _reply_words(cleaned) >= 80:
         return cleaned
-    return quote or cleaned
+    if (
+        grounded
+        and teaching
+        and _reply_words(teaching) > _reply_words(cleaned) + 25
+    ):
+        return f"{cleaned}\n\n{teaching}".strip() if cleaned else teaching
+    if grounded:
+        return cleaned
+    return teaching or cleaned
 
 
 def stream_llm_tokens(

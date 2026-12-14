@@ -212,3 +212,58 @@ class ReplyLengthTests(unittest.TestCase):
         )
         self.assertIn('do not use the word "unfaithful."', answer)
         self.assertNotIn("builds trust", answer)
+
+    def test_a_developed_paraphrase_is_not_replaced_by_the_short_window(self):
+        from core.basic_chat import answer_from_passages
+
+        passages = [{
+            "title": "Baptism of the Holy Spirit",
+            "text": (
+                "This word means to speak from the spirit, or to speak from within. "
+                "Glossolalia is the word for speaking in other tongues. "
+                "This is not a rational kind of speaking, but a speaking forth from the spirit man. "
+                "On the day of Pentecost they were filled with the Holy Spirit and began to speak. "
+                "The gift edifies the believer and blesses the church when it is interpreted. "
+                "Paul thanks God that he speaks with tongues more than the Corinthians. "
+                "Tongues are a sign to the unbeliever and a prayer language of the spirit. "
+                "Do not forbid speaking in tongues, and do not treat the gift as the whole of the Spirit."
+            ),
+            "score": 0.8,
+        }]
+        draft = (
+            "Speaking in tongues is speech that comes from the spirit rather than from the reasoning mind. "
+            "Pastor Don calls that gift glossolalia, a speaking forth from the spirit man.\n\n"
+            "Pentecost\n"
+            "- They were filled with the Holy Spirit and began to speak as the Spirit gave them utterance.\n"
+            "- The gift edifies the believer when someone interprets it for the church.\n\n"
+            "The church\n"
+            "- Paul thanks God that he speaks with tongues more than the Corinthians.\n"
+            "- Do not forbid speaking in tongues.\n"
+            "- Tongues are a sign to the unbeliever and a prayer language of the spirit.\n"
+            "- The gift is a blessing to the church, and it is not the whole of the Holy Spirit."
+        )
+        answer = answer_from_passages(draft, "What does the Bible say about speaking in tongues?", passages)
+        self.assertIn("reasoning mind", answer)
+        self.assertIn("prayer language", answer)
+        self.assertGreater(len(answer), 400)
+        self.assertNotIn('The notes do not use the word', answer)
+
+    def test_a_one_sentence_draft_opens_the_rest_of_the_note(self):
+        from core.basic_chat import answer_from_passages
+
+        passages = [{
+            "title": "Baptism of the Holy Spirit",
+            "text": (
+                "Glossolalia is the word for speaking in other tongues. "
+                "This is not a rational kind of speaking, but a speaking forth from the spirit man. "
+                "On the day of Pentecost they were filled with the Holy Spirit and began to speak. "
+                "The gift edifies the believer and blesses the church when it is interpreted. "
+                "Paul thanks God that he speaks with tongues more than the Corinthians."
+            ),
+            "score": 0.8,
+        }]
+        draft = "Glossolalia is the word for speaking in other tongues."
+        answer = answer_from_passages(draft, "What does the Bible say about speaking in tongues?", passages)
+        self.assertIn("Pentecost", answer)
+        self.assertIn("edifies the believer", answer)
+        self.assertGreater(len(answer), len(draft) + 80)

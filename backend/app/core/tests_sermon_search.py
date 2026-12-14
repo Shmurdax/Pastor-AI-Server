@@ -206,7 +206,7 @@ class SermonSearchTests(APITestCase):
             "that will enhance your walk with God."
         )
         answer = answer_from_passages(draft, query, passages)
-        self.assertNotIn("app", answer.lower())
+        self.assertNotRegex(answer.lower(), r"\bapps?\b")
         self.assertTrue(
             any(word in answer for word in ("Holy Spirit", "tongues", "Pentecost"))
         )
