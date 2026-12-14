@@ -314,3 +314,6 @@ class ReplyLengthTests(unittest.TestCase):
         self.assertIn("**The Nature of Service**", answer)
         self.assertIn("\n\nTo serve effectively", answer)
         self.assertIn("\n- Commitment:", answer)
+        plain = shape_reply("According to the teaching in *The Giver and His Gifts Full*, tongues are a sign.")
+        self.assertNotIn("*", plain)
+        self.assertIn("The Giver and His Gifts Full", plain)

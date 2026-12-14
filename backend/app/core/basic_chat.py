@@ -1124,6 +1124,7 @@ def shape_reply(text: str) -> str:
     """Turn inline marks into a heading, a blank line, and the paragraph under it."""
     raw = _MISSING_WORD_RE.sub("", text or "")
     raw = _lift_bullets(_lift_bold_headings(_lift_hash_headings(raw)))
+    raw = re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)", r"\1", raw)
     lines = []
     for line in raw.splitlines():
         piece = " ".join(line.split())
