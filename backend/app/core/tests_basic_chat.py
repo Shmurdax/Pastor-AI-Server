@@ -317,3 +317,41 @@ class ReplyLengthTests(unittest.TestCase):
         plain = shape_reply("According to the teaching in *The Giver and His Gifts Full*, tongues are a sign.")
         self.assertNotIn("*", plain)
         self.assertIn("The Giver and His Gifts Full", plain)
+
+    def test_an_empty_heading_becomes_a_bullet_and_a_line_star_does_not_remain(self):
+        from core.basic_chat import shape_reply
+
+        raw = (
+            "**Maintaining Joy in Difficult Circumstances**\n\n"
+            "It is possible to maintain a level of joy.\n\n"
+            "**Be sober**\n\n"
+            "**Hope to the end**\n\n"
+            "**Ways to Stay Full of Joy**\n\n"
+            "To keep joy in your heart, you can focus on your perspective:\n"
+            "* Keep a God-perspective of yourself.\n"
+        )
+        answer = shape_reply(raw)
+        self.assertIn("**Ways to Stay Full of Joy**", answer)
+        self.assertIn("- Be sober", answer)
+        self.assertIn("- Hope to the end", answer)
+        self.assertIn("- Keep a God-perspective of yourself.", answer)
+        self.assertNotRegex(answer, r"(?<!\*)\*(?!\*)")
+        self.assertLess(answer.index("**Ways to Stay Full of Joy**"), answer.index("To keep joy"))
+
+    def test_a_clipped_word_and_an_editor_mark_stay_out_of_the_reply(self):
+        from core.basic_chat import _plain_marks, shape_reply
+
+        note = _plain_marks(
+            "stinence from alcoholic beverages is the only acceptable way of life for the Christian. "
+            "We call upon every member to abstain. "
+            "Pastor Mark edit / Page 15 of 30"
+        )
+        self.assertTrue(note.startswith("We call upon"))
+        self.assertNotIn("stinence", note)
+        self.assertNotIn("Page 15", note)
+        shown = shape_reply(
+            'In "Community," the notes say: n vain. Remember the Sabbath day. '
+            "Pastor Mark edit Page 4 of 30 Moses sat to judge the people."
+        )
+        self.assertNotIn("Pastor Mark", shown)
+        self.assertNotIn("Page 4", shown)

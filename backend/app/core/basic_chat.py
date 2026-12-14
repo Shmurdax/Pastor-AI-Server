@@ -1035,6 +1035,9 @@ _MISSING_WORD_RE = re.compile(
     r'(?i)the notes do not use the word "[^"]+"\.?\s*(?:the closest teaching is\s*)?'
 )
 _MARK_CHARS_RE = re.compile(r"[\uf000-\uf0ff\u25a0-\u25ff\u2610\u2611\u2022☐□■▪▫◦‣∙]")
+_EDITOR_RE = re.compile(
+    r"(?i)\s*/?\s*(?:pastor\s+[A-Za-z]+\s+edit|page\s+\d+\s+of\s+\d+)\s*/?\s*"
+)
 _SMALL_TITLE = {"a", "an", "and", "for", "from", "in", "of", "on", "the", "to", "with"}
 _SENTENCE_OPENERS = {
     "if",
@@ -1054,10 +1057,18 @@ _SENTENCE_OPENERS = {
 
 
 def _plain_marks(text: str) -> str:
-    """Drop slide bullets and hash marks the chat would show as symbols."""
+    """Drop slide bullets, editor marks, and a word cut off at the start of a chunk."""
     cleaned = _MARK_CHARS_RE.sub(" ", text or "")
+    cleaned = _EDITOR_RE.sub(" ", cleaned)
     cleaned = re.sub(r"\s*#{1,6}\s*", " ", cleaned)
-    return " ".join(cleaned.split())
+    cleaned = " ".join(cleaned.split())
+    if cleaned[:1].islower():
+        broken = re.search(r"[.!?…]+[\"”']?\s+(?=[A-Z])", cleaned)
+        if broken:
+            cleaned = cleaned[broken.end() :].strip()
+        else:
+            cleaned = re.sub(r"^[a-z']+\s+", "", cleaned)
+    return cleaned.strip()
 
 
 def _split_title_body(words: list[str]) -> tuple[str, str] | None:
@@ -1114,17 +1125,73 @@ def _lift_bold_headings(text: str) -> str:
 
 def _lift_bullets(text: str) -> str:
     cleaned = _MARK_CHARS_RE.sub("\n- ", text)
+    cleaned = re.sub(r"(?m)^[ \t]*\*[ \t]+", "- ", cleaned)
     cleaned = re.sub(r"[ \t]+\*(?=\s|$)", "\n- ", cleaned)
     cleaned = re.sub(r"[ \t]+\*[ \t]+(?=\*\*|[A-Z])", "\n- ", cleaned)
     cleaned = re.sub(r"[ \t]+-[ \t]+(?=[A-Z*])", "\n- ", cleaned)
     return cleaned
 
 
+def _heading_text(block: str) -> str:
+    return block.strip().strip("*").strip()
+
+
+def _is_heading(block: str) -> bool:
+    piece = block.strip()
+    return piece.startswith("**") and piece.endswith("**") and "\n" not in piece
+
+
+def _fold_empty_headings(text: str) -> str:
+    """A heading with no paragraph becomes a bullet. The heading that has a paragraph stays."""
+    blocks = [block.strip() for block in re.split(r"\n\s*\n", text) if block.strip()]
+    folded = []
+    index = 0
+    while index < len(blocks):
+        if not _is_heading(blocks[index]):
+            folded.append(blocks[index])
+            index += 1
+            continue
+        run = [blocks[index]]
+        cursor = index + 1
+        while cursor < len(blocks) and _is_heading(blocks[cursor]):
+            run.append(blocks[cursor])
+            cursor += 1
+        if cursor < len(blocks):
+            if len(run) == 1:
+                folded.append(run[0])
+            else:
+                folded.append("\n".join(f"- {_heading_text(item)}" for item in run[:-1]))
+                folded.append(run[-1])
+            folded.append(blocks[cursor])
+            index = cursor + 1
+            continue
+        folded.append("\n".join(f"- {_heading_text(item)}" for item in run))
+        index = cursor
+    return "\n\n".join(folded)
+
+
+def _end_on_sentence(text: str) -> str:
+    """Leave a reply that stops in the middle of a sentence at the previous sentence."""
+    stripped = (text or "").rstrip()
+    if not stripped or stripped[-1] in ".!?":
+        return stripped
+    last = stripped.splitlines()[-1].strip()
+    if last.startswith("- ") and len(last) <= 160:
+        return stripped
+    dot = max(stripped.rfind(". "), stripped.rfind(".\n"), stripped.rfind("! "), stripped.rfind("? "))
+    if dot >= 80:
+        return stripped[: dot + 1].strip()
+    return stripped
+
+
 def shape_reply(text: str) -> str:
     """Turn inline marks into a heading, a blank line, and the paragraph under it."""
     raw = _MISSING_WORD_RE.sub("", text or "")
+    raw = _EDITOR_RE.sub(" ", raw)
     raw = _lift_bullets(_lift_bold_headings(_lift_hash_headings(raw)))
     raw = re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)", r"\1", raw)
+    raw = _fold_empty_headings(raw)
+    raw = _end_on_sentence(raw)
     lines = []
     for line in raw.splitlines():
         piece = " ".join(line.split())

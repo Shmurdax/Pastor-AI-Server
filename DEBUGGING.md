@@ -75,7 +75,7 @@ Seen on both. Don's saved reply was cut at 1,100 characters, so sermon notes sto
 
 Let the reply finish. Don's ceiling is 1,400 tokens and 6,500 characters, ending on a sentence only past that. Ron may explain in his assistant's own words. Attribute to Ron only what the notes say.
 
-A developed draft must stay. Do not replace it with the short window around one subject word. When the draft is only a sentence and the note continues, open the note out around that subject. Give the closest teaching without announcing that a word is missing. Headings sit on their own line, with a blank line and then the paragraph. Hash marks, asterisks, and box bullets from the sermon file do not appear in the reply.
+A developed draft must stay. Do not replace it with the short window around one subject word. When the draft is only a sentence and the note continues, open the note out around that subject. Give the closest teaching without announcing that a word is missing. Headings sit on their own line, with a blank line and then the paragraph. A heading with no paragraph becomes a bullet. Hash marks, asterisks, box bullets, editor names, and page numbers from the sermon file do not appear in the reply. A chunk that starts in the middle of a word begins at the next full sentence.
 
 ### Deck directions were quoted as the teaching
 
