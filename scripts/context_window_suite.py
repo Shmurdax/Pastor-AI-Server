@@ -19,39 +19,27 @@ ROOT = Path("/workspace/pastor-ai")
 OUT = Path(os.environ.get("CONTEXT_SUITE_OUT", "/tmp/context_window_suite.json"))
 
 OPENERS = [
-    "What does Pastor Don teach about the prodigal son?",
-    "What does Pastor Don teach about drinking alcohol?",
-    "What do the notes say about spiritual pride?",
-    "Write sermon notes on joy.",
-    "Sermon notes on prayer.",
-    "How should a believer handle anxiety?",
-    "What does the Bible say about speaking in tongues?",
-    "Prepare a Bible study on the cross from Pastor Don's notes.",
-    "Write sermon notes on serving.",
-    "What should a Christian believe about forgiveness?",
-    "Sermon notes on marriage and covenant.",
-    "Bible study: Acts 2:1-4.",
-    "What does Pastor Don teach about tithing?",
-    "Write sermon notes on grace.",
-    "How should a pastor welcome someone who has been away from church for years?",
-    "Sermon notes on healing.",
-    "What does Pastor Don teach about worship?",
-    "Prepare a Bible study on faith from Pastor Don's notes.",
-    "What do the notes say about the blood of Jesus?",
-    "Sermon notes on grief.",
-    "How should a Christian parent lead the family in prayer?",
-    "Write sermon notes on the church.",
-    "What does Pastor Don teach about baptism in water?",
-    "Sermon notes on the armor of God.",
+    "Tell me what the notes teach about the lost son who came home.",
+    "What should a Christian do about wine and strong drink?",
+    "How does pride show up in a believer who has had some success?",
+    "Give me sermon notes on the joy of the Lord.",
+    "How does a believer pray when the answer has not come?",
+    "What do the notes say about worry that will not let a person sleep?",
+    "Explain speaking in tongues from the notes.",
+    "Build a Bible study on the death of Jesus on the cross.",
+    "What do the notes teach about finding a place to serve?",
+    "How should a Christian forgive someone who will not apologize?",
+    "Sermon notes on the marriage covenant.",
+    "Walk through what happened when the Spirit came at Pentecost.",
 ]
 
 FOLLOWUPS = [
-    "Say more about that from the same notes. Use a point you have not covered yet.",
-    "What scripture does that teaching use? Quote it and explain the point in a full paragraph.",
-    "How should I preach this on Sunday? Give me the next section from those notes.",
-    "Someone in the church is living through this. What do those notes say I should tell them?",
-    "Go back to the first thing you said and add the part of the sermon you left out.",
-    "Summarize this whole conversation in several paragraphs, and keep every point we already covered.",
+    "Keep going. Add a point from those same notes that you skipped.",
+    "Which verse does that lesson quote? Give the verse and what it means.",
+    "I am preaching this Sunday. What is the next section of that sermon?",
+    "A member is going through this right now. What should I say to them from those notes?",
+    "Return to your first answer and include the part you did not use.",
+    "Put this whole chat into several paragraphs and keep each point.",
 ]
 
 
@@ -120,8 +108,9 @@ def main() -> int:
                 "sources": payload.get("sources") or [],
                 "answer": answer,
             })
+            sources = "; ".join(str(item) for item in (payload.get("sources") or [])[:3])
             print(
-                f"{index:02d}.{step} {' '.join(mark) or 'ok'} words={words} {query[:70]}",
+                f"{index:02d}.{step} {' '.join(mark) or 'ok'} words={words} [{sources}] {query[:60]}",
                 flush=True,
             )
         conversations.append({"opener": opener, "session_id": session_id, "turns": turns})

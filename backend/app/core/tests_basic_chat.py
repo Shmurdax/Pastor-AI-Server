@@ -372,6 +372,21 @@ class ReplyLengthTests(unittest.TestCase):
         self.assertIn("alive again", blob)
         self.assertNotIn("tithing", blob)
 
+    def test_a_follow_up_searches_the_subject_that_opened_the_chat(self):
+        from core.basic_chat import search_text
+
+        priors = [
+            "What does Pastor Don teach about the prodigal son?",
+            "Say more about that from the same notes. Use a point you have not covered yet.",
+        ]
+        looked = search_text("What scripture does that teaching use? Quote it.", priors)
+        self.assertIn("prodigal son", looked.lower())
+        self.assertIn("scripture", looked.lower())
+
+        fresh = search_text("What does Pastor Don teach about tithing?", priors)
+        self.assertIn("tithing", fresh.lower())
+        self.assertNotIn("prodigal", fresh.lower())
+
     def test_history_keeps_later_turns_until_the_budget(self):
         from core.basic_chat import history_block
 

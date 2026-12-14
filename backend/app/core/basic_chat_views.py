@@ -146,9 +146,9 @@ def _json_reply(*, query: str, session_id: str, user, include_passages: bool = F
 
 def _complete_reply(query: str, session_id: str, user):
     prior = _recent_turns(session_id, user)
-    prior_query = prior[-1].user_query if prior else ""
+    prior_queries = [row.user_query for row in prior]
     history = history_block([(row.user_query, row.ai_response) for row in prior])
-    looked_up = search_text(query, prior_query)
+    looked_up = search_text(query, prior_queries)
     passages = retrieve_passages(looked_up)
     scripture = cited_text(looked_up)
     if not passages and not scripture:
@@ -222,9 +222,9 @@ def _stream_events(*, query: str, session_id: str, user):
     try:
         close_old_connections()
         prior = _recent_turns(session_id, user)
-        prior_query = prior[-1].user_query if prior else ""
+        prior_queries = [row.user_query for row in prior]
         history = history_block([(row.user_query, row.ai_response) for row in prior])
-        looked_up = search_text(query, prior_query)
+        looked_up = search_text(query, prior_queries)
         yield sse_pack({"type": "status", "phase": "retrieving"})
         passages = yield from _call_with_keepalives(lambda: retrieve_passages(looked_up))
         scripture = cited_text(looked_up)

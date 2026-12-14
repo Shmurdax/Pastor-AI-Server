@@ -646,12 +646,39 @@ def _passage_context(query: str, passages: list[dict]) -> str:
     return "\n\n".join(blocks)
 
 
-def search_text(query: str, prior_query: str = "") -> str:
-    """Search the prior topic when the pastor says "that study" or "those notes"."""
-    prior = (prior_query or "").strip()
-    if prior and re.search(r"\b(?:that|those|this|these)\b", query or "", re.IGNORECASE):
-        return f"{prior}\n{query}"
-    return query
+_POINTS_BACK = re.compile(
+    r"\b(?:that|those|this|these|same|again|already|conversation|covered|left out)\b",
+    re.IGNORECASE,
+)
+
+
+def _prior_lines(prior_query: str | list[str]) -> list[str]:
+    if isinstance(prior_query, str):
+        text = prior_query.strip()
+        return [text] if text else []
+    return [str(item).strip() for item in prior_query if str(item).strip()]
+
+
+def search_text(query: str, prior_query: str | list[str] = "") -> str:
+    """Keep a follow-up on the subject that opened the conversation.
+
+    "What scripture does that teaching use?" does not name the subject.
+    The question that did is what gets searched.
+    """
+    priors = _prior_lines(prior_query)
+    if not priors:
+        return query
+    named = ""
+    for earlier in priors:
+        if _distinctive_terms(earlier):
+            named = earlier
+            break
+    if not named:
+        return query
+    points_back = bool(_POINTS_BACK.search(query or ""))
+    if _distinctive_terms(query) and not points_back:
+        return query
+    return f"{named}\n{query}"
 
 
 def history_turn_limit() -> int:
