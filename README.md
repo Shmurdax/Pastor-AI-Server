@@ -14,7 +14,7 @@ These are two different GitHub branches. All new work goes on **`development`**.
 |--------|-----|
 | `development` | All new work. PRs, Cursor agents, and `christian-ai-dev` (see [RUNPOD.md](RUNPOD.md) for the current pod id and public URL) |
 | `response_testing` | Reply-pipeline experiments. `deploy_update.sh` stays on this branch once the checkout is `response_testing` |
-| `master` | Production pin. Promote only after `development` is tested on the dev pod |
+| `master` | Production pin. Promote the rehearsed branch: `development` from christian-ai-dev, or `response_testing` from the reply-test pod |
 
 ```bash
 # Everyday development
@@ -24,7 +24,8 @@ git checkout development
 # Production pin
 git checkout master
 
-# After rehearsal on christian-ai-dev, promote GitHub master (does not restart production):
+# After dev_pipeline.sh on christian-ai-dev or the reply-test pod, promote GitHub master
+# (does not restart production). The script pushes the branch that pod is on.
 bash scripts/promote_to_master.sh --yes
 
 # On the GPU pod, arm the next 1:00am Central window. Delete the arm file to cancel.
