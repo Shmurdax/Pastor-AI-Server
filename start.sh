@@ -131,6 +131,21 @@ echo "=== Pastor-AI start ==="
 echo "Workspace: $WS"
 echo ""
 
+# Remigration wipes apt packages. Qdrant, Django, and the dump loop are screen
+# sessions; without screen, start.sh exits at the first launch and port 8000
+# never opens.
+if ! command -v screen >/dev/null 2>&1; then
+  log "screen missing — installing (services run in screen sessions)"
+  if [[ "$(id -u)" != "0" ]]; then
+    die "screen is not installed. Re-run as root so apt can install it."
+  fi
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update -qq || die "apt-get update failed while installing screen"
+  apt-get install -y screen || die "apt-get install screen failed"
+  hash -r
+  command -v screen >/dev/null 2>&1 || die "screen is still not on PATH after apt install"
+fi
+
 # Postgres lives on local disk; dump/restore onto the network volume (PGDATA chown fails there).
 if ! command -v psql >/dev/null 2>&1; then
   warn "PostgreSQL missing — installing..."
@@ -179,8 +194,9 @@ if ! curl -sf "http://127.0.0.1:${QDRANT_PORT}/readyz" >/dev/null 2>&1 \
     cd '${QDRANT_STORAGE}/..' &&
     mkdir -p storage &&
     export QDRANT__SERVICE__HTTP_PORT=${QDRANT_PORT} &&
+    export QDRANT__STORAGE__STORAGE_PATH='${QDRANT_STORAGE}' &&
     '${QDRANT_BIN}' --storage-path '${QDRANT_STORAGE}' >> '${LOG_DIR}/qdrant.log' 2>&1 ||
-    (cd '${QDRANT_STORAGE}' && '${QDRANT_BIN}' >> '${LOG_DIR}/qdrant.log' 2>&1)
+    '${QDRANT_BIN}' >> '${LOG_DIR}/qdrant.log' 2>&1
   "
   sleep 4
   curl -sf "http://127.0.0.1:${QDRANT_PORT}/" >/dev/null \
@@ -201,14 +217,20 @@ GPU_SEARCH_SIDECAR=0
 if gpu_search_sidecar_wanted; then
   GPU_SEARCH_SIDECAR=1
 fi
-# A CPU pod can still call a remote GPU search endpoint. Keep that https URL.
+# A CPU pod can still call a remote GPU search endpoint. Keep a non-local http or https URL.
 # A local GPU sidecar, when this machine has one, replaces it below.
 SEARCH_SIDECAR_URL=""
 if [[ -f "$CONFIG_ENV" ]]; then
-  _remote_sidecar="$(grep -E '^SEARCH_SIDECAR_URL=' "$CONFIG_ENV" | tail -1 | cut -d= -f2- | tr -d '"' | tr -d "'" || true)"
-  if [[ "$_remote_sidecar" == https://* ]]; then
-    SEARCH_SIDECAR_URL="$_remote_sidecar"
-  fi
+  _remote_sidecar="$(grep -E '^SEARCH_SIDECAR_URL=' "$CONFIG_ENV" | tail -1 | cut -d= -f2- | tr -d '"' | tr -d "'")"
+  case "$_remote_sidecar" in
+    http://127.0.0.1*|http://localhost*|http://[::1]*|https://127.0.0.1*|https://localhost*|https://[::1]*)
+      # A CPU pod reaches Gemma and the reranker through a local tunnel.
+      if [[ "${CPU_ONLY:-0}" == "1" ]]; then
+        SEARCH_SIDECAR_URL="$_remote_sidecar"
+      fi
+      ;;
+    http://*|https://*) SEARCH_SIDECAR_URL="$_remote_sidecar" ;;
+  esac
 fi
 
 if ! vllm_use_local_server; then
@@ -294,6 +316,14 @@ if [[ "${NEED_VLLM_START:-0}" == "1" ]]; then
     ENFORCE_EAGER="--enforce-eager"
   fi
   log "vLLM using ${BASE_MODEL} as '${SERVED_NAME}' (no LoRA) util=${GPU_UTIL}"
+  VLLM_PUBLISH_KEY="${VLLM_API_KEY:-}"
+  if [[ -z "$VLLM_PUBLISH_KEY" || "$VLLM_PUBLISH_KEY" == "not-needed" || "$VLLM_PUBLISH_KEY" == "empty" ]]; then
+    VLLM_PUBLISH_KEY="${RUNPOD_API_KEY:-}"
+  fi
+  if [[ -z "$VLLM_PUBLISH_KEY" || "$VLLM_PUBLISH_KEY" == "not-needed" || "$VLLM_PUBLISH_KEY" == "empty" ]]; then
+    die "Refusing to start vLLM without VLLM_API_KEY"
+  fi
+  GPU_API_PROXY_PORT="${GPU_API_PROXY_PORT:-8013}"
   screen -dmS vllm bash -c "
     source '${VENV_DIR}/bin/activate' &&
     ${CUDA_DEV_EXPORT}
@@ -302,6 +332,7 @@ if [[ "${NEED_VLLM_START:-0}" == "1" ]]; then
     export HF_HOME='${HF_HOME:-$WS/hf_cache}' &&
     export HUGGING_FACE_HUB_TOKEN='${HF_TOK}' &&
     export HF_TOKEN='${HF_TOK}' &&
+    export VLLM_API_KEY='${VLLM_PUBLISH_KEY}' &&
     export HF_HUB_ENABLE_HF_TRANSFER=0 &&
     export FLASHINFER_DISABLE_VERSION_CHECK=1 &&
     unset VLLM_USE_V2_MODEL_RUNNER &&
@@ -313,9 +344,22 @@ if [[ "${NEED_VLLM_START:-0}" == "1" ]]; then
       --max-model-len ${MAX_LEN} \
       --gpu-memory-utilization ${GPU_UTIL} \
       --trust-remote-code \
+      --api-key '${VLLM_PUBLISH_KEY}' \
       ${ENFORCE_EAGER} \
       >> '${LOG_DIR}/vllm.log' 2>&1
   "
+  # Published port. vLLM stays on localhost because --api-key does not cover every path.
+  stop_screen gpu-api-proxy
+  screen -dmS gpu-api-proxy bash -c "
+    source '${VENV_DIR}/bin/activate' &&
+    cd '${APP_DIR}' &&
+    export VLLM_API_KEY='${VLLM_PUBLISH_KEY}' &&
+    export VLLM_UPSTREAM='http://127.0.0.1:${VLLM_PORT}' &&
+    export GPU_API_PROXY_HOST='0.0.0.0' &&
+    export GPU_API_PROXY_PORT='${GPU_API_PROXY_PORT}' &&
+    exec python -m core.gpu_api_proxy >> '${LOG_DIR}/gpu_api_proxy.log' 2>&1
+  "
+  log "Model API proxy on :${GPU_API_PROXY_PORT} (vLLM stays on localhost:${VLLM_PORT})"
   log "vLLM starting on :${VLLM_PORT} (first load downloads model — check ${LOG_DIR}/vllm.log)"
   if [[ "$GPU_SEARCH_SIDECAR" == "1" ]]; then
     if ! wait_vllm_ready; then
@@ -350,8 +394,9 @@ if [[ "$GPU_SEARCH_SIDECAR" == "1" ]]; then
       export HF_HOME='${HF_HOME:-$WS/hf_cache}' &&
       export HUGGING_FACE_HUB_TOKEN='${HUGGING_FACE_HUB_TOKEN:-${HF_TOKEN:-}}' &&
       export HF_TOKEN='${HUGGING_FACE_HUB_TOKEN:-${HF_TOKEN:-}}' &&
+      export VLLM_API_KEY='${VLLM_API_KEY:-${RUNPOD_API_KEY:-}}' &&
       export PYTHONUNBUFFERED=1 &&
-      exec python -u manage.py run_search_sidecar --host 127.0.0.1 --port ${SEARCH_SIDECAR_PORT} \
+      exec python -u manage.py run_search_sidecar --host 0.0.0.0 --port ${SEARCH_SIDECAR_PORT} \
         >> '${LOG_DIR}/search_sidecar.log' 2>&1
     "
     log "Sermon search sidecar starting on :${SEARCH_SIDECAR_PORT}"
@@ -520,7 +565,7 @@ screen -dmS django bash -c "
   export INGEST_QDRANT_UPSERT_BATCH='${INGEST_QDRANT_UPSERT_BATCH:-128}' &&
   python manage.py migrate --noinput &&
   python manage.py ensure_superuser &&
-  exec gunicorn pastor_ai.wsgi:application --bind 0.0.0.0:${DJANGO_PORT} --worker-class gthread --threads 4 --workers 2 --timeout 1800 \
+  exec gunicorn pastor_ai.wsgi:application --bind 0.0.0.0:${DJANGO_PORT} --worker-class gthread --threads 4 --workers ${GUNICORN_WORKERS:-2} --timeout 1800 \
     >> '${LOG_DIR}/django.log' 2>&1
 "
 sleep 3
@@ -577,6 +622,10 @@ screen -ls | grep -q 'video-ingest' && log "Video ingest worker on screen video-
   || warn "Video ingest worker did not start — see ${LOG_DIR}/video_ingest_worker.log"
 
 # Tunnel. Production uses a named Cloudflare tunnel; tokens.env may still say ngrok.
+# TUNNEL=off keeps this pod from taking the public hostname.
+if [[ "${TUNNEL:-}" == "off" || "${TUNNEL:-}" == "none" ]]; then
+  log "Cloudflare tunnel left off"
+else
 if [[ "${TUNNEL:-}" == "ngrok" ]] && ! command -v ngrok >/dev/null 2>&1; then
   warn "TUNNEL=ngrok but ngrok is not installed — using cloudflared"
   TUNNEL=cloudflared
@@ -638,6 +687,7 @@ case "$TUNNEL" in
     fi
     ;;
 esac
+fi
 
 echo ""
 screen -list || true

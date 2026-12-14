@@ -88,7 +88,17 @@ def _rerank_min() -> float:
         return 0.01
 
 
+def _load_workspace_env() -> None:
+    try:
+        from pastor_ai.workspace_env import load_workspace_env
+
+        load_workspace_env()
+    except Exception:
+        return
+
+
 def vllm_base_url() -> str:
+    _load_workspace_env()
     endpoint_id = _env("RUNPOD_VLLM_ENDPOINT_ID")
     if endpoint_id:
         return f"https://api.runpod.ai/v2/{endpoint_id}/openai/v1"
@@ -99,6 +109,7 @@ def vllm_base_url() -> str:
 
 
 def vllm_api_key() -> str:
+    _load_workspace_env()
     for name in ("VLLM_API_KEY", "RUNPOD_API_KEY"):
         value = _env(name)
         if value and value.lower() not in {"not-needed", "empty", "paste_here"}:
@@ -451,6 +462,11 @@ def _rerank_scores(query: str, passages: list[dict]) -> list[float] | None:
     if not passages or not _flag_enabled("CHAT_RERANK", "1"):
         return None
     try:
+        from pastor_ai.workspace_env import load_workspace_env
+
+        # RunPod can clear process environment after boot. The file is the
+        # source of truth for the GPU rerank address.
+        load_workspace_env()
         from .search_sidecar import SidecarReranker, sidecar_url
     except Exception:
         return None

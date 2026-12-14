@@ -213,7 +213,7 @@ awk '
 grep -q 'response_testing' "$promote" || fail "promote must accept the reply-test branch"
 grep -q 'pastor_resolve_git_channel' "$promote" || fail "promote must use the sticky channel"
 grep -q 'merge-base --is-ancestor' "$promote" || fail "promote must require a fast-forward"
-if grep -q -- '--force' "$promote"; then
+if grep -E -q -- '--force($|[[:space:]])' "$promote"; then
   fail "promote must not force-push"
 fi
 pipeline="$ROOT/scripts/dev_pipeline.sh"
@@ -309,5 +309,204 @@ grep -q 'deploy_health_localhost' "$ROOT/deploy_update.sh" || fail "deploy_updat
 if grep -q "auth/config/.*|| true" "$ROOT/deploy_update.sh"; then
   fail "deploy_update.sh must not ignore health-check failures"
 fi
+
+# dev_pipeline must bring local Postgres up before migrate, or the rehearsal
+# marker stays stale and promote never publishes the manifest arm looks up.
+pipeline="$ROOT/scripts/dev_pipeline.sh"
+awk '
+  /dev_pipeline_ensure_postgres$/ { call = NR }
+  /manage.py migrate/ { migrate = NR }
+  END {
+    if (call == 0 || migrate == 0 || call > migrate) exit 1
+  }
+' "$pipeline" || fail "dev pipeline must start postgres before migrate"
+grep -q 'pg_ctlcluster' "$pipeline" || fail "dev pipeline must start the local postgres cluster"
+grep -q 'apt-get install -y postgresql postgresql-contrib' "$pipeline" \
+  || fail "dev pipeline must install postgresql when pg_ctlcluster is missing"
+grep -q 'PASTOR_KEEP_ALIVE=0 bash "$WS/start.sh"' "$pipeline" \
+  || fail "dev pipeline must start Django when port 8000 is closed"
+grep -q -- '-f -' "$pipeline" || fail "psql must read SQL from stdin"
+if grep -q 'dev_pipeline_psql_as_postgres -c ' "$pipeline"; then
+  fail "psql -c must not be passed as a flag or the SQL becomes the database name"
+fi
+awk '
+  /dev_pipeline_ensure_postgres/ { pg = NR }
+  /manage.py migrate/ { mig = NR }
+  END { if (pg == 0 || mig == 0 || pg > mig) exit 1 }
+' "$ROOT/deploy_update.sh" || fail "deploy_update must ensure postgres before migrate"
+grep -q 'Django migrations failed' "$ROOT/deploy_update.sh" \
+  || fail "deploy_update must stop when migrate fails"
+awk '
+  /apt-get install -y screen/ { install = NR }
+  /ensure_persistent_postgres/ { pg = NR }
+  /screen -dmS qdrant/ { qdrant = NR }
+  END { if (install == 0 || pg == 0 || qdrant == 0 || install > pg || install > qdrant) exit 1 }
+' "$ROOT/start.sh" || fail "start.sh must install screen before launching services"
+grep -q 'screen is not installed; skipping the Postgres dump loop' "$ROOT/persist_runtime.sh" \
+  || fail "dump loop must not abort startup when screen is missing"
+grep -q 'the rehearsal marker was not written' "$pipeline" \
+  || fail "dev pipeline must say when postgres blocks the rehearsal marker"
+
+export DEV_PIPELINE_SOURCE_ONLY=1
+# shellcheck source=/dev/null
+source "$pipeline"
+[[ "$(dev_pipeline_sql_quote "a'b")" == "'a''b'" ]] || fail "sql quote must escape single quotes"
+
+pg_dir="$DIR/pg-hooks"
+mkdir -p "$pg_dir"
+pg_ready_yes() { return 0; }
+pg_ready_no() { return 1; }
+pg_start_mark() { echo started >> "$pg_dir/started"; }
+pg_start_forbidden() { echo forbidden >> "$pg_dir/started"; return 1; }
+pg_start_no_package() { return 2; }
+pg_role_ok() { return 0; }
+
+export POSTGRES_HOST=127.0.0.1 POSTGRES_PORT=5432
+export DEV_PIPELINE_PG_ROLE_HOOK=pg_role_ok
+export DEV_PIPELINE_PG_READY_HOOK=pg_ready_yes
+export DEV_PIPELINE_PG_START_HOOK=pg_start_forbidden
+export DEV_PIPELINE_PG_ATTEMPTS=3 DEV_PIPELINE_PG_PAUSE_S=0
+rm -f "$pg_dir/started"
+dev_pipeline_ensure_postgres || fail "already-ready postgres should succeed"
+[[ ! -f "$pg_dir/started" ]] || fail "already-ready postgres must not be restarted"
+
+ready_calls=0
+pg_ready_later() {
+  ready_calls=$((ready_calls + 1))
+  [[ "$ready_calls" -ge 2 ]]
+}
+export DEV_PIPELINE_PG_READY_HOOK=pg_ready_later
+export DEV_PIPELINE_PG_START_HOOK=pg_start_mark
+dev_pipeline_ensure_postgres || fail "postgres should succeed after the cluster starts"
+[[ "$(wc -l < "$pg_dir/started" | tr -d ' ')" == "1" ]] || fail "down postgres should be started once"
+grep -q started "$pg_dir/started" || fail "start hook should record the attempt"
+
+export POSTGRES_HOST=10.1.2.3
+export DEV_PIPELINE_PG_READY_HOOK=pg_ready_no
+export DEV_PIPELINE_PG_START_HOOK=pg_start_forbidden
+rm -f "$pg_dir/started"
+if dev_pipeline_ensure_postgres; then
+  fail "a down remote postgres must fail the rehearsal"
+fi
+[[ ! -f "$pg_dir/started" ]] || fail "a remote postgres host must not start the local cluster"
+
+export POSTGRES_HOST=127.0.0.1 POSTGRES_PORT=5432
+ready_calls=0
+pg_ready_count() {
+  ready_calls=$((ready_calls + 1))
+  return 1
+}
+export DEV_PIPELINE_PG_READY_HOOK=pg_ready_count
+export DEV_PIPELINE_PG_START_HOOK=pg_start_no_package
+export DEV_PIPELINE_PG_ATTEMPTS=10 DEV_PIPELINE_PG_PAUSE_S=5
+if dev_pipeline_ensure_postgres; then
+  fail "a missing postgresql package must fail the rehearsal"
+fi
+[[ "$ready_calls" -eq 1 ]] || fail "install failure must not wait out the postgres retry loop, ready_calls=${ready_calls}"
+
+unset DEV_PIPELINE_PG_READY_HOOK DEV_PIPELINE_PG_START_HOOK DEV_PIPELINE_PG_ROLE_HOOK
+unset DEV_PIPELINE_PG_ATTEMPTS DEV_PIPELINE_PG_PAUSE_S
+
+# Existence checks must see "1" on stdin-driven psql and must not put SQL in argv.
+# A password containing $ and a quote must survive into the CREATE statement.
+psql() { :; }
+export POSTGRES_USER=pastor POSTGRES_DB=ai_db
+export POSTGRES_PASSWORD='p$ass'"'"'w'
+: > "$pg_dir/su.txt"
+: > "$pg_dir/sql.txt"
+su() {
+  printf '%s\n' "$*" >> "$pg_dir/su.txt"
+  cat >> "$pg_dir/sql.txt"
+  printf '\n' >> "$pg_dir/sql.txt"
+  if [[ "$*" == *"-tA"* ]]; then
+    printf '1\n'
+  fi
+}
+dev_pipeline_ensure_app_database || fail "existing role and database should not be recreated"
+grep -q 'psql -v ON_ERROR_STOP=1 -tA -f -' "$pg_dir/su.txt" \
+  || fail "role lookup must be: psql -tA -f -"
+if grep -q 'SELECT' "$pg_dir/su.txt"; then
+  fail "SELECT must be psql stdin, not a connection argument"
+fi
+grep -q "SELECT 1 FROM pg_roles WHERE rolname='pastor'" "$pg_dir/sql.txt" \
+  || fail "role lookup SQL missing from stdin"
+if grep -q 'CREATE USER' "$pg_dir/sql.txt"; then
+  fail "existing role must not be created again"
+fi
+grep -q 'GRANT ALL PRIVILEGES ON DATABASE ai_db TO pastor' "$pg_dir/sql.txt" \
+  || fail "grant SQL missing from stdin"
+if grep -q 'GRANT ALL' "$pg_dir/su.txt"; then
+  fail "GRANT must not be passed as the database name"
+fi
+
+: > "$pg_dir/su.txt"
+: > "$pg_dir/sql.txt"
+su() {
+  printf '%s\n' "$*" >> "$pg_dir/su.txt"
+  cat >> "$pg_dir/sql.txt"
+  printf '\n' >> "$pg_dir/sql.txt"
+}
+dev_pipeline_ensure_app_database || fail "missing role should be created from stdin SQL"
+needle="CREATE USER pastor WITH PASSWORD 'p"'$'"ass''w' CREATEDB;"
+grep -q -F "$needle" "$pg_dir/sql.txt" || {
+  echo "SQL was:" >&2
+  cat "$pg_dir/sql.txt" >&2
+  fail "password with a dollar and a quote was mangled"
+}
+unset -f su psql
+unset POSTGRES_USER POSTGRES_DB POSTGRES_PASSWORD POSTGRES_HOST POSTGRES_PORT
+
+export PROMOTE_SOURCE_ONLY=1
+# shellcheck source=/dev/null
+source "$promote"
+grep -q 'force-with-lease' "$promote" || fail "promote must use force-with-lease when master content is already in development"
+grep -q 'these master commits were not rehearsed' "$promote" \
+  || fail "promote must name unrehearsed master commits"
+if grep -E 'git push .*--force([^-]|$)' "$promote"; then
+  fail "promote must not force-push master without a lease"
+fi
+
+plan_repo="$DIR/promote-plan"
+mkdir -p "$plan_repo"
+git -C "$plan_repo" init -q
+git -C "$plan_repo" config user.email test@example.com
+git -C "$plan_repo" config user.name test
+echo base > "$plan_repo/f"
+git -C "$plan_repo" add f
+git -C "$plan_repo" commit -q -m base
+plan_base="$(git -C "$plan_repo" rev-parse HEAD)"
+echo dev > "$plan_repo/f"
+git -C "$plan_repo" commit -q -am dev
+plan_dev="$(git -C "$plan_repo" rev-parse HEAD)"
+(
+  cd "$plan_repo"
+  [[ "$(promote_push_plan "$plan_dev" "$plan_base")" == "ff" ]]
+  [[ "$(promote_push_plan "$plan_dev" "$plan_dev")" == "same" ]]
+) || fail "promote plan should fast-forward when master is an ancestor"
+
+git -C "$plan_repo" checkout -q -B master "$plan_base"
+echo master-only > "$plan_repo/only-on-master"
+git -C "$plan_repo" add only-on-master
+git -C "$plan_repo" commit -q -m "master only"
+plan_master="$(git -C "$plan_repo" rev-parse HEAD)"
+(
+  cd "$plan_repo"
+  [[ "$(promote_push_plan "$plan_dev" "$plan_master")" == "refuse" ]]
+) || fail "promote plan must refuse master commits development does not contain"
+
+git -C "$plan_repo" checkout -q -B development "$plan_dev"
+echo master-only > "$plan_repo/only-on-master"
+git -C "$plan_repo" add only-on-master
+git -C "$plan_repo" commit -q -m "same master change on development"
+plan_dev_with_master="$(git -C "$plan_repo" rev-parse HEAD)"
+(
+  cd "$plan_repo"
+  [[ "$(promote_push_plan "$plan_dev_with_master" "$plan_master")" == "lease" ]]
+) || fail "promote plan should lease-push when master changes are already in the development tree"
+
+grep -q 'refs/pastor/manifests' "$ROOT/scripts/arm_prod_deploy.sh" \
+  || fail "arm must say which manifest ref is missing"
+grep -q 'promote_to_master.sh publishes that ref' "$ROOT/scripts/arm_prod_deploy.sh" \
+  || fail "arm must point at promote when the manifest ref is missing"
 
 echo "OK dev pipeline gates"
