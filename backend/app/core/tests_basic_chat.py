@@ -317,3 +317,111 @@ class ReplyLengthTests(unittest.TestCase):
         plain = shape_reply("According to the teaching in *The Giver and His Gifts Full*, tongues are a sign.")
         self.assertNotIn("*", plain)
         self.assertIn("The Giver and His Gifts Full", plain)
+
+    def test_an_empty_heading_becomes_a_bullet_and_a_line_star_does_not_remain(self):
+        from core.basic_chat import shape_reply
+
+        raw = (
+            "**Maintaining Joy in Difficult Circumstances**\n\n"
+            "It is possible to maintain a level of joy.\n\n"
+            "**Be sober**\n\n"
+            "**Hope to the end**\n\n"
+            "**Ways to Stay Full of Joy**\n\n"
+            "To keep joy in your heart, you can focus on your perspective:\n"
+            "* Keep a God-perspective of yourself.\n"
+        )
+        answer = shape_reply(raw)
+        self.assertIn("**Ways to Stay Full of Joy**", answer)
+        self.assertIn("- Be sober", answer)
+        self.assertIn("- Hope to the end", answer)
+        self.assertIn("- Keep a God-perspective of yourself.", answer)
+        self.assertNotRegex(answer, r"(?<!\*)\*(?!\*)")
+        self.assertLess(answer.index("**Ways to Stay Full of Joy**"), answer.index("To keep joy"))
+
+    def test_a_thin_sermon_brings_in_the_neighboring_chunk(self):
+        from core.basic_chat import _fill_thin_sermon
+
+        class Point:
+            def __init__(self, text, position):
+                self.payload = {
+                    "title": "Resurrection Moms",
+                    "text": text,
+                    "file_hash": "moms",
+                    "position": position,
+                    "chunk_kind": "sermon_quote",
+                }
+
+        class Client:
+            def scroll(self, **_kwargs):
+                return [
+                    Point("The father saw the son afar off.", 2),
+                    Point("A different sermon about tithing.", 9),
+                    Point("For this my son was dead and is alive again.", 4),
+                ], None
+
+        seed = [{
+            "title": "Resurrection Moms",
+            "text": "He was lost and is found.",
+            "file_hash": "moms",
+            "position": 3,
+            "score": 0.8,
+        }]
+        filled = _fill_thin_sermon(Client(), "sermon_brain", seed, ["prodigal", "son"])
+        blob = " ".join(item["text"] for item in filled)
+        self.assertIn("afar off", blob)
+        self.assertIn("alive again", blob)
+        self.assertNotIn("tithing", blob)
+
+    def test_a_follow_up_searches_the_subject_that_opened_the_chat(self):
+        from core.basic_chat import search_text
+
+        priors = [
+            "What does Pastor Don teach about the prodigal son?",
+            "Say more about that from the same notes. Use a point you have not covered yet.",
+        ]
+        looked = search_text("What scripture does that teaching use? Quote it.", priors)
+        self.assertIn("prodigal son", looked.lower())
+        self.assertIn("scripture", looked.lower())
+
+        fresh = search_text("What does Pastor Don teach about tithing?", priors)
+        self.assertIn("tithing", fresh.lower())
+        self.assertNotIn("prodigal", fresh.lower())
+
+        back = search_text(
+            "Return to your first answer and include the part you did not use.",
+            priors,
+        )
+        self.assertIn("prodigal son", back.lower())
+
+        short = search_text(
+            "Which verse does that lesson quote?",
+            ["Tell me what the notes teach about the lost son who came home."],
+        )
+        self.assertIn("lost son", short.lower())
+
+    def test_history_keeps_later_turns_until_the_budget(self):
+        from core.basic_chat import history_block
+
+        turns = [(f"Question {index}", "Word " * 400) for index in range(8)]
+        block = history_block(turns)
+        self.assertIn("Question 7", block)
+        self.assertLess(len(block), 17000)
+        self.assertGreater(len(block), 2000)
+
+    def test_a_clipped_word_and_an_editor_mark_stay_out_of_the_reply(self):
+        from core.basic_chat import _plain_marks, shape_reply
+
+        note = _plain_marks(
+            "stinence from alcoholic beverages is the only acceptable way of life for the Christian. "
+            "We call upon every member to abstain. "
+            "Pastor Mark edit / Page 15 of 30"
+        )
+        self.assertTrue(note.startswith("We call upon"))
+        self.assertNotIn("stinence", note)
+        self.assertNotIn("Page 15", note)
+        shown = shape_reply(
+            'In "Community," the notes say: n vain. Remember the Sabbath day. '
+            "Pastor Mark edit Page 4 of 30 Moses sat to judge the people."
+        )
+        self.assertNotIn("Pastor Mark", shown)
+        self.assertNotIn("Page 4", shown)
