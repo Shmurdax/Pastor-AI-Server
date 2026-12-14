@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_application_1/controllers/auth_controller.dart';
 import 'package:flutter_application_1/data/media_catalog.dart';
 import 'package:flutter_application_1/l10n/app_locale.dart';
+import 'package:flutter_application_1/media_title_date.dart';
 import 'package:flutter_application_1/l10n/app_strings.dart';
 import 'package:flutter_application_1/models/episode_note.dart';
 import 'package:flutter_application_1/models/media_item.dart';
@@ -66,6 +67,23 @@ class MediaLibraryScreen extends StatefulWidget {
   State<MediaLibraryScreen> createState() => _MediaLibraryScreenState();
 }
 
+const _monthLabels = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+String _monthLabel(int month) => _monthLabels[month - 1];
+
 class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
   static const _filterYears = [2026, 2025, 2024, 2023, 2022, 2021, 2020, 2019];
 
@@ -81,6 +99,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
 
   MediaSortOption _sort = MediaSortOption.newestFirst;
   int? _yearFilter;
+  int? _monthFilter;
 
   /// Premium unlock from logged-in profile (`is_premium` / staff).
   bool get _hasPremiumAccess => context.watch<AuthController>().hasPremiumAccess;
@@ -251,7 +270,9 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
 
   List<MediaItem> get _filteredItems {
     var items = _accessibleItems.where((item) {
-      if (_yearFilter != null && item.publishedAt.year != _yearFilter) return false;
+      final when = mediaFilterDate(title: item.title, publishedAt: item.publishedAt);
+      if (_yearFilter != null && when.year != _yearFilter) return false;
+      if (_monthFilter != null && when.month != _monthFilter) return false;
       return true;
     }).toList();
 
@@ -263,23 +284,36 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
       }
       switch (_sort) {
         case MediaSortOption.newestFirst:
-          return b.publishedAt.compareTo(a.publishedAt);
+          return compareSermonChronology(
+            aTitle: b.title,
+            aPublishedAt: b.publishedAt,
+            bTitle: a.title,
+            bPublishedAt: a.publishedAt,
+          );
         case MediaSortOption.oldestFirst:
-          return a.publishedAt.compareTo(b.publishedAt);
-        case MediaSortOption.titleAZ:
-          return a.title.toLowerCase().compareTo(b.title.toLowerCase());
+          return compareSermonChronology(
+            aTitle: a.title,
+            aPublishedAt: a.publishedAt,
+            bTitle: b.title,
+            bPublishedAt: b.publishedAt,
+          );
       }
     });
     return items;
   }
 
   int get _activeFilterCount {
-    if (_yearFilter != null) return 1;
-    return 0;
+    var count = 0;
+    if (_yearFilter != null) count++;
+    if (_monthFilter != null) count++;
+    return count;
   }
 
   void _clearFilters() {
-    setState(() => _yearFilter = null);
+    setState(() {
+      _yearFilter = null;
+      _monthFilter = null;
+    });
   }
 
   String get _noteHighlightQuery => _searchController.text.trim();
@@ -327,6 +361,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
 
   Future<void> _openFilterSheet() async {
     var year = _yearFilter;
+    var month = _monthFilter;
 
     await showModalBottomSheet<void>(
       context: context,
@@ -388,17 +423,42 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
                     ],
                     onChanged: (v) => setSheetState(() => year = v),
                   ),
+                  const SizedBox(height: 20),
+                  Text('Month', style: _sheetLabelStyle()),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<int?>(
+                    value: month,
+                    decoration: _dropdownDecoration(),
+                    items: [
+                      const DropdownMenuItem<int?>(
+                        value: null,
+                        child: Text('Any month'),
+                      ),
+                      for (var m = 1; m <= 12; m++)
+                        DropdownMenuItem<int?>(
+                          value: m,
+                          child: Text(_monthLabel(m)),
+                        ),
+                    ],
+                    onChanged: (v) => setSheetState(() => month = v),
+                  ),
                   const SizedBox(height: 24),
                   Row(
                     children: [
                       TextButton(
-                        onPressed: () => setSheetState(() => year = null),
+                        onPressed: () => setSheetState(() {
+                          year = null;
+                          month = null;
+                        }),
                         child: Text('Clear all', style: GoogleFonts.figtree(color: _navy)),
                       ),
                       const Spacer(),
                       FilledButton(
                         onPressed: () {
-                          setState(() => _yearFilter = year);
+                          setState(() {
+                            _yearFilter = year;
+                            _monthFilter = month;
+                          });
                           Navigator.pop(ctx);
                         },
                         style: FilledButton.styleFrom(
@@ -561,6 +621,11 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
                                     _ActiveFilterPill(
                                       label: '$_yearFilter',
                                       onRemove: () => setState(() => _yearFilter = null),
+                                    ),
+                                  if (_monthFilter != null)
+                                    _ActiveFilterPill(
+                                      label: _monthLabel(_monthFilter!),
+                                      onRemove: () => setState(() => _monthFilter = null),
                                     ),
                                   TextButton(
                                     onPressed: _clearFilters,

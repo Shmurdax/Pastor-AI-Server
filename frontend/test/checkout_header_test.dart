@@ -49,6 +49,7 @@ void main() {
     expect(find.byIcon(Icons.arrow_back), findsOneWidget);
     expect(find.text('Complete your Premium plan'), findsOneWidget);
     expect(find.text('Checkout'), findsNothing);
+    expect(find.text(monthlyPromoCheckoutHint(BillingPeriod.monthly)!), findsOneWidget);
 
     final back = tester.getTopLeft(find.byIcon(Icons.arrow_back));
     final title = tester.getCenter(find.text('Complete your Premium plan'));
