@@ -241,7 +241,9 @@ def _stream_events(*, query: str, session_id: str, user):
                     continue
                 parts.append(text)
                 yield sse_pack({"type": "delta", "text": text})
-            answer = fit_pastoral_length("".join(parts).strip())
+            # The done payload is the same text already shown. A second trim
+            # would delete sentences the person just watched.
+            answer = "".join(parts).strip()
         if not answer:
             yield sse_pack(
                 {

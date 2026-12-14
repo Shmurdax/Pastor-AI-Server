@@ -36,7 +36,7 @@ _QUERY_TERM_STOP = {
     "where",
     "would",
 }
-PASSAGE_PROMPT_CHARS = 1200
+PASSAGE_PROMPT_CHARS = 2400
 _SSE_FLUSH_PAD = " " * 4096
 _BROWSER_USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
@@ -531,12 +531,35 @@ def _truncate_for_prompt(text: str, focus: str = "") -> str:
     return f"{clipped}…"
 
 
+_ILLUSTRATION_RE = re.compile(
+    r"\b(?:apps?|smartphones?|smart phones?|cell phones?|dumb phones?|computers?|motels?)\b",
+    re.IGNORECASE,
+)
+
+
+def _without_illustration(text: str, query: str) -> str:
+    """Drop a contemporary hook when the question is about the spiritual subject."""
+    raw = text or ""
+    if not raw or _ILLUSTRATION_RE.search(query or ""):
+        return raw
+    from .quote_chunking import split_sentences
+
+    sentences = split_sentences(raw)
+    if not sentences:
+        return raw
+    kept = [sentence for sentence in sentences if not _ILLUSTRATION_RE.search(sentence)]
+    if len(kept) == len(sentences):
+        return raw
+    return " ".join(kept).strip()
+
+
 def _passage_context(query: str, passages: list[dict]) -> str:
     blocks = []
     for index, passage in enumerate(passages, start=1):
-        blocks.append(
-            f"[{index}] {passage['title']}\n{_truncate_for_prompt(passage['text'], query)}"
-        )
+        text = _plain_marks(_without_illustration(passage.get("text") or "", query))
+        if not text:
+            continue
+        blocks.append(f"[{index}] {passage['title']}\n{_truncate_for_prompt(text, query)}")
     return "\n\n".join(blocks)
 
 
@@ -572,14 +595,30 @@ def pastoral_messages(
         "not as a sermon note.\n"
         "Pick the excerpt whose wording is closest to the question's subject. "
         "Quote or closely paraphrase that teaching and name the title.\n"
+        "Answer from the spiritual teaching. Leave out a contemporary illustration "
+        "or object lesson when the excerpts also state that teaching.\n"
         "Stay inside those words. Do not turn a general method into steps for a "
         "subject the excerpt does not name. Do not add a policy or a list of steps "
         "the excerpt does not state.\n"
         "A second excerpt may be used only when it speaks to the same point.\n"
+        "If the closest line uses the question's word as a figure of speech, "
+        "include the sentences around it and say what that figure stands for. "
+        "Do not answer with that line alone.\n"
+        "If the excerpts do not use the question's subject word, name the subject "
+        "they do teach. Do not present that other subject as the answer to the question.\n"
         "Do not say the excerpts lack the subject. Do not say they do not contain, "
-        "mention, address, or support an answer. Do not refuse.\n"
+        "mention, address, or support an answer. Do not refuse. "
+        "Do not write that the notes do not use a word.\n"
         "Do not invent a citation.\n"
-        "Write one clear answer. Stay warm and direct."
+        "Write a full answer in your own arrangement. Stay warm. "
+        "Use several short paragraphs with a blank line between them. "
+        "Do not stop after one sentence or a one-line definition. "
+        "When the excerpts contain more than one point, put a short bold heading "
+        "on its own line, then a blank line, then the paragraph for that point. "
+        "Put each bullet on its own line starting with a hyphen, and use bullets when there is more than one line. "
+        "Do not use a hash mark. Do not put a heading or a bullet in the middle of a sentence. "
+        "You choose the order, the headings, and the wording. "
+        "Do not add a heading, a bullet, or a point the excerpts do not support."
     )
     return [
         {
@@ -598,8 +637,8 @@ def pastoral_messages(
     ]
 
 
-def fit_pastoral_length(answer: str, limit: int = 1100) -> str:
-    """Keep a reply inside the short-answer limit."""
+def fit_pastoral_length(answer: str, limit: int = 6500) -> str:
+    """Keep a reply inside the answer limit. A full generation fits; a longer one ends on a sentence."""
     text = (answer or "").strip()
     if len(text) <= limit:
         return text
@@ -686,9 +725,15 @@ _COMMON_SUBJECT = {
     "outside",
     "pastor",
     "people",
+    "handle",
+    "outline",
     "permitted",
     "person",
     "practice",
+    "prepare",
+    "sermon",
+    "study",
+    "write",
     "respond",
     "response",
     "scripture",
@@ -899,9 +944,9 @@ def _keyword_passages(client, collection: str, terms: list[str]) -> list[dict]:
     return found
 
 
-def _excerpt(text: str, terms: list[str]) -> str:
+def _excerpt(text: str, terms: list[str], query: str = "") -> str:
     """The sentences around the subject word, or the closest teaching sentence."""
-    usable = " ".join(_usable_text(text, terms).split())
+    usable = " ".join(_usable_text(_without_illustration(text, query), terms).split())
     if not usable:
         return ""
     anchors = [term for term in terms if _is_anchor(term)]
@@ -947,7 +992,7 @@ def _from_notes(query: str, passages: list[dict]) -> str:
     terms = _distinctive_terms(query)
     ranked = sorted(passages, key=lambda item: _passage_rank(item, terms), reverse=True)
     for item in ranked:
-        excerpt = _excerpt(item.get("text") or "", terms)
+        excerpt = _excerpt(item.get("text") or "", terms, query)
         if not excerpt:
             continue
         title = (item.get("title") or "the notes").strip()
@@ -982,24 +1027,244 @@ def _overlaps_passage(answer: str, passages: list[dict]) -> bool:
     return any(grams & _word_grams(item.get("text") or "") for item in passages)
 
 
+def _reply_words(text: str) -> int:
+    return len(re.findall(r"[A-Za-z0-9']+", text or ""))
+
+
+_MISSING_WORD_RE = re.compile(
+    r'(?i)the notes do not use the word "[^"]+"\.?\s*(?:the closest teaching is\s*)?'
+)
+_MARK_CHARS_RE = re.compile(r"[\uf000-\uf0ff\u25a0-\u25ff\u2610\u2611\u2022☐□■▪▫◦‣∙]")
+_SMALL_TITLE = {"a", "an", "and", "for", "from", "in", "of", "on", "the", "to", "with"}
+_SENTENCE_OPENERS = {
+    "if",
+    "it",
+    "our",
+    "that",
+    "there",
+    "these",
+    "they",
+    "this",
+    "to",
+    "true",
+    "we",
+    "when",
+    "you",
+}
+
+
+def _plain_marks(text: str) -> str:
+    """Drop slide bullets and hash marks the chat would show as symbols."""
+    cleaned = _MARK_CHARS_RE.sub(" ", text or "")
+    cleaned = re.sub(r"\s*#{1,6}\s*", " ", cleaned)
+    return " ".join(cleaned.split())
+
+
+def _split_title_body(words: list[str]) -> tuple[str, str] | None:
+    """Separate a title-case heading from the sentence that was written after it."""
+    last_cap = None
+    for index, word in enumerate(words):
+        bare = word.strip("*_:;,.\"'")
+        if not bare:
+            continue
+        low = bare.lower()
+        if bare[:1].isupper() and low not in _SMALL_TITLE:
+            if low in _SENTENCE_OPENERS and last_cap is not None and last_cap >= 2 and index > last_cap:
+                title = " ".join(words[: last_cap + 1]).strip(" -:")
+                body = " ".join(words[last_cap + 1 :]).strip()
+                if len(title.split()) >= 2 and body:
+                    return title, body
+            last_cap = index
+            continue
+        if low not in _SMALL_TITLE and last_cap is not None and last_cap >= 1:
+            title = " ".join(words[: last_cap + 1]).strip(" -:")
+            body = " ".join(words[last_cap + 1 :]).strip()
+            if len(title.split()) >= 2 and body:
+                return title, body
+    return None
+
+
+def _lift_hash_headings(text: str) -> str:
+    parts = re.split(r"\s*#{1,6}\s+", text)
+    if len(parts) == 1:
+        return text
+    blocks = [parts[0].rstrip()]
+    for part in parts[1:]:
+        split = _split_title_body(part.split())
+        if not split:
+            blocks.append(part.strip())
+            continue
+        title, body = split
+        blocks.append(f"**{title.strip('* ')}**\n\n{body}")
+    return "\n\n".join(block for block in blocks if block.strip())
+
+
+def _lift_bold_headings(text: str) -> str:
+    def replace(match: re.Match) -> str:
+        inner = match.group(1).strip()
+        if inner.endswith(":"):
+            return f"\n- {inner}"
+        words = inner.split()
+        if "." in inner or not 1 <= len(words) <= 8:
+            return match.group(0)
+        return f"\n\n**{inner}**\n\n"
+
+    return re.sub(r"\*\*([^*\n]+)\*\*", replace, text)
+
+
+def _lift_bullets(text: str) -> str:
+    cleaned = _MARK_CHARS_RE.sub("\n- ", text)
+    cleaned = re.sub(r"[ \t]+\*(?=\s|$)", "\n- ", cleaned)
+    cleaned = re.sub(r"[ \t]+\*[ \t]+(?=\*\*|[A-Z])", "\n- ", cleaned)
+    cleaned = re.sub(r"[ \t]+-[ \t]+(?=[A-Z*])", "\n- ", cleaned)
+    return cleaned
+
+
+def shape_reply(text: str) -> str:
+    """Turn inline marks into a heading, a blank line, and the paragraph under it."""
+    raw = _MISSING_WORD_RE.sub("", text or "")
+    raw = _lift_bullets(_lift_bold_headings(_lift_hash_headings(raw)))
+    raw = re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)", r"\1", raw)
+    lines = []
+    for line in raw.splitlines():
+        piece = " ".join(line.split())
+        if piece:
+            lines.append(piece)
+        elif lines and lines[-1] != "":
+            lines.append("")
+    shaped = "\n".join(lines).strip()
+    shaped = re.sub(r"\n{3,}", "\n\n", shaped)
+    return shaped.strip()
+
+
+def _without_invented_sentences(answer: str, source: str) -> str:
+    """Drop a step the notes never state. Keep the rest of the reply."""
+    source_text = (source or "").lower()
+    kept = []
+    for sentence in re.split(r"(?<=[.!?])\s+", (answer or "").strip()):
+        lowered = sentence.lower()
+        if any(phrase in lowered and phrase not in source_text for phrase in _INVENTED_STEPS):
+            continue
+        if sentence:
+            kept.append(sentence)
+    return " ".join(kept).strip()
+
+
+def _restates_note(answer: str, passages: list[dict]) -> bool:
+    """A paraphrase still uses the note's own content words."""
+    blob = " ".join(str(item.get("text") or "") for item in passages).lower()
+    skip = _COMMON_SUBJECT | _SUBJECT_STOP
+    words = []
+    for word in re.findall(r"[a-z']{5,}", (answer or "").lower()):
+        if word in skip or word in words:
+            continue
+        words.append(word)
+    if len(words) < 4:
+        return False
+    return sum(1 for word in words if word in blob) >= 4
+
+
+def _teaching_window(text: str, terms: list[str]) -> str:
+    """Several sentences of the note, starting at the subject when it is named."""
+    from .quote_chunking import split_sentences
+
+    sentences = [
+        sentence
+        for sentence in split_sentences(text)
+        if sentence and not _DECK_LINE_RE.search(sentence) and len(sentence) >= 12
+    ]
+    if not sentences:
+        return ""
+    anchors = [term for term in terms if _is_anchor(term)] or list(terms)
+    start = 0
+    for index, sentence in enumerate(sentences):
+        if any(_has_term(sentence, term) for term in anchors):
+            start = max(0, index - 1)
+            break
+    window = " ".join(sentences[start : start + 10]).strip()
+    if len(window) > 1800:
+        window = window[:1800].rsplit(" ", 1)[0].rstrip(" ,;:-")
+    return window
+
+
+def _developed_teaching(query: str, passages: list[dict]) -> str:
+    """The closest notes at length, for a reply that would otherwise be one line."""
+    terms = _distinctive_terms(query)
+    ranked = sorted(passages, key=lambda item: _passage_rank(item, terms), reverse=True)
+    chunks = []
+    words = 0
+    for item in ranked:
+        raw = _plain_marks(_without_illustration(item.get("text") or "", query))
+        usable = " ".join(_DECK_LINE_RE.sub(" ", _usable_text(raw, terms)).split()).strip()
+        window = _teaching_window(usable, terms)
+        if _reply_words(window) < 8:
+            continue
+        title = (item.get("title") or "the notes").strip()
+        chunks.append(f'In "{title}," the notes say: {window}')
+        words += _reply_words(window)
+        if words >= 160 or len(chunks) == 3:
+            break
+    return "\n\n".join(chunks)
+
+
+def _subject_missing(query: str, passages: list[dict]) -> list[str]:
+    """Subject words that appear in the question and in none of the notes."""
+    terms = [
+        term
+        for term in _distinctive_terms(query)
+        if len(term) >= 6 or term in _SHORT_SUBJECT or _is_anchor(term)
+    ]
+    if not terms:
+        return []
+    blob = "\n".join(str(item.get("text") or "") for item in passages).lower()
+    subject = terms[0]
+    if subject not in blob:
+        return [subject]
+    return []
+
+
 def answer_from_passages(draft: str, query: str, passages: list[dict]) -> str:
-    """Keep a reply that stays inside the closest note. Otherwise quote that note."""
+    """Keep a developed reply that stays inside the notes.
+
+    A short subject window is not a substitute for that reply. When the draft
+    is only a sentence, the closest note is opened out around the subject.
+    """
     quote = _from_notes(query, passages)
-    cleaned = _without_refusal_sentences(draft)
+    source = "\n".join(str(item.get("text") or "") for item in passages)
+    missing = _subject_missing(query, passages)
+    cleaned = _MISSING_WORD_RE.sub(
+        "",
+        _without_invented_sentences(
+            _without_illustration(_without_refusal_sentences(draft), query),
+            source,
+        ),
+    ).strip()
+    teaching = _developed_teaching(query, passages) or quote
     if not passages:
-        return (cleaned or draft or "").strip()
-    if not cleaned:
-        return quote
-    names_subject = bool(quote) and _quote_names_anchor(quote, query)
-    if names_subject:
-        return cleaned if _shares_wording(cleaned, quote) else quote
-    invented = any(
-        phrase in cleaned.lower() and phrase not in (quote or "").lower()
-        for phrase in _INVENTED_STEPS
+        return shape_reply(cleaned or draft or "")
+    grounded = bool(cleaned) and (
+        _shares_wording(cleaned, quote or source)
+        or _overlaps_passage(cleaned, passages)
+        or _restates_note(cleaned, passages)
     )
-    if not invented and (_shares_wording(cleaned, quote) or _overlaps_passage(cleaned, passages)):
-        return cleaned
-    return quote or cleaned
+    if missing:
+        chosen = cleaned if grounded and _reply_words(cleaned) >= 80 else (teaching or cleaned)
+    elif grounded and _reply_words(cleaned) >= 80:
+        chosen = cleaned
+    elif grounded and teaching and _reply_words(teaching) > _reply_words(cleaned) + 25:
+        chosen = f"{cleaned}\n\n{teaching}".strip() if cleaned else teaching
+    elif grounded:
+        chosen = cleaned
+    else:
+        chosen = teaching or cleaned
+    if (
+        teaching
+        and _reply_words(chosen) < 80
+        and _reply_words(teaching) > _reply_words(chosen) + 20
+        and teaching not in chosen
+    ):
+        chosen = f"{chosen}\n\n{teaching}".strip() if chosen else teaching
+    return shape_reply(chosen)
 
 
 def stream_llm_tokens(
@@ -1010,7 +1275,7 @@ def stream_llm_tokens(
 ) -> Iterator[str]:
     """Yield one reply grounded in the sermon excerpts."""
     messages = pastoral_messages(query, passages, history, scripture)
-    answer = "".join(stream_message_tokens(messages, max_tokens=600, temperature=0.2))
+    answer = "".join(stream_message_tokens(messages, max_tokens=1400, temperature=0.2))
     yield answer_from_passages(answer, query, passages)
 
 

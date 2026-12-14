@@ -1,5 +1,6 @@
 import os
 import time
+import unittest
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
@@ -136,3 +137,183 @@ class BasicChatAPITests(APITestCase):
         self.assertEqual(res.status_code, 200)
         self.assertGreaterEqual(body.count(": keepalive"), 2)
         self.assertIn("Hello.", body)
+
+
+class ReplyLengthTests(unittest.TestCase):
+    def test_a_reply_past_the_old_ceiling_is_kept(self):
+        from core.basic_chat import fit_pastoral_length
+
+        sentence = "Worship is bringing the gift of ourselves to God. "
+        answer = sentence * 40
+        self.assertGreater(len(answer), 1100)
+        self.assertLess(len(answer), 6500)
+        self.assertEqual(fit_pastoral_length(answer), answer.strip())
+
+    def test_a_reply_past_the_new_ceiling_ends_on_a_sentence(self):
+        from core.basic_chat import fit_pastoral_length
+
+        sentence = "The notes say to serve as a demonstration of God's love. "
+        answer = sentence * 200
+        self.assertGreater(len(answer), 6500)
+        kept = fit_pastoral_length(answer)
+        self.assertLessEqual(len(kept), 6500)
+        self.assertTrue(kept.endswith("."))
+        self.assertGreater(len(kept), 200)
+
+    def test_generation_allows_fourteen_hundred_tokens(self):
+        from core.basic_chat import stream_llm_tokens
+
+        with patch(
+            "core.basic_chat.stream_message_tokens", return_value=iter(["A full note."])
+        ) as generate:
+            self.assertEqual(list(stream_llm_tokens("worship", [])), ["A full note."])
+        self.assertEqual(generate.call_args.kwargs["max_tokens"], 1400)
+
+    def test_a_missing_subject_is_not_renamed_as_another_sermon(self):
+        from core.basic_chat import answer_from_passages
+
+        passages = [{
+            "title": "Christian Boundaries",
+            "text": "Life is divine. The power to decide who lives belongs to God alone. Abortion is above every human pay grade.",
+            "score": 0.8,
+        }]
+        draft = "Regarding euthanasia, a Christian should not vote for a pro-abortion candidate."
+        answer = answer_from_passages(draft, "What should a Christian believe about euthanasia?", passages)
+        self.assertNotIn("do not use the word", answer)
+        self.assertIn("Christian Boundaries", answer)
+        self.assertIn("Life is divine", answer)
+        self.assertNotIn("pro-abortion candidate", answer)
+
+    def test_a_subject_that_is_in_the_notes_keeps_the_reply(self):
+        from core.basic_chat import answer_from_passages
+
+        passages = [{
+            "title": "Faith Lift",
+            "text": "God has given to every person the measure of faith. Faithfulness is exercised when a person trusts a pilot.",
+            "score": 0.8,
+        }]
+        draft = "In \"Faith Lift,\" God has given every person the measure of faith."
+        answer = answer_from_passages(draft, "Sermon notes on faithfulness", passages)
+        self.assertIn("measure of faith", answer)
+        self.assertNotIn("do not use the word", answer)
+
+    def test_a_shorter_word_does_not_hide_a_missing_subject(self):
+        from core.basic_chat import answer_from_passages
+
+        passages = [{
+            "title": "Stop Tithing",
+            "text": "Giving should be to a spouse what intimacy is to a married couple.",
+            "score": 0.8,
+        }]
+        draft = "In \"Stop Tithing,\" giving builds trust."
+        answer = answer_from_passages(
+            draft,
+            "What if my spouse has been unfaithful?",
+            passages,
+        )
+        self.assertNotIn("do not use the word", answer)
+        self.assertIn("married couple", answer)
+        self.assertNotIn("builds trust", answer)
+
+    def test_a_request_to_prepare_notes_is_not_a_missing_subject(self):
+        from core.basic_chat import answer_from_passages
+
+        passages = [{
+            "title": "The Cross and the Resurrection",
+            "text": (
+                "The cross is where Jesus paid for sin. "
+                "The resurrection is the proof that the payment was accepted. "
+                "Because the tomb is empty, the believer has a living hope."
+            ),
+            "score": 0.8,
+        }]
+        draft = (
+            "In \"The Cross and the Resurrection,\" the cross is where Jesus paid for sin. "
+            "The resurrection is the proof that the payment was accepted, and the empty tomb "
+            "gives the believer a living hope."
+        )
+        answer = answer_from_passages(
+            draft,
+            "Prepare a Bible study on the cross from Pastor Don's notes.",
+            passages,
+        )
+        self.assertNotIn('do not use the word "prepare."', answer)
+        self.assertNotIn('do not use the word "sermon."', answer)
+        self.assertIn("resurrection", answer.lower())
+
+    def test_a_developed_paraphrase_is_not_replaced_by_the_short_window(self):
+        from core.basic_chat import answer_from_passages
+
+        passages = [{
+            "title": "Baptism of the Holy Spirit",
+            "text": (
+                "This word means to speak from the spirit, or to speak from within. "
+                "Glossolalia is the word for speaking in other tongues. "
+                "This is not a rational kind of speaking, but a speaking forth from the spirit man. "
+                "On the day of Pentecost they were filled with the Holy Spirit and began to speak. "
+                "The gift edifies the believer and blesses the church when it is interpreted. "
+                "Paul thanks God that he speaks with tongues more than the Corinthians. "
+                "Tongues are a sign to the unbeliever and a prayer language of the spirit. "
+                "Do not forbid speaking in tongues, and do not treat the gift as the whole of the Spirit."
+            ),
+            "score": 0.8,
+        }]
+        draft = (
+            "Speaking in tongues is speech that comes from the spirit rather than from the reasoning mind. "
+            "Pastor Don calls that gift glossolalia, a speaking forth from the spirit man.\n\n"
+            "Pentecost\n"
+            "- They were filled with the Holy Spirit and began to speak as the Spirit gave them utterance.\n"
+            "- The gift edifies the believer when someone interprets it for the church.\n\n"
+            "The church\n"
+            "- Paul thanks God that he speaks with tongues more than the Corinthians.\n"
+            "- Do not forbid speaking in tongues.\n"
+            "- Tongues are a sign to the unbeliever and a prayer language of the spirit.\n"
+            "- The gift is a blessing to the church, and it is not the whole of the Holy Spirit."
+        )
+        answer = answer_from_passages(draft, "What does the Bible say about speaking in tongues?", passages)
+        self.assertIn("reasoning mind", answer)
+        self.assertIn("prayer language", answer)
+        self.assertGreater(len(answer), 400)
+        self.assertNotIn('The notes do not use the word', answer)
+
+    def test_a_one_sentence_draft_opens_the_rest_of_the_note(self):
+        from core.basic_chat import answer_from_passages
+
+        passages = [{
+            "title": "Baptism of the Holy Spirit",
+            "text": (
+                "Glossolalia is the word for speaking in other tongues. "
+                "This is not a rational kind of speaking, but a speaking forth from the spirit man. "
+                "On the day of Pentecost they were filled with the Holy Spirit and began to speak. "
+                "The gift edifies the believer and blesses the church when it is interpreted. "
+                "Paul thanks God that he speaks with tongues more than the Corinthians."
+            ),
+            "score": 0.8,
+        }]
+        draft = "Glossolalia is the word for speaking in other tongues."
+        answer = answer_from_passages(draft, "What does the Bible say about speaking in tongues?", passages)
+        self.assertIn("Pentecost", answer)
+        self.assertIn("edifies the believer", answer)
+        self.assertGreater(len(answer), len(draft) + 80)
+
+    def test_inline_marks_become_a_heading_and_a_paragraph(self):
+        from core.basic_chat import shape_reply
+
+        raw = (
+            'The notes do not use the word "prepare." The closest teaching is '
+            "these notes on the vital calling of service. ### The Nature of Service "
+            "To serve effectively requires active, physical participation. "
+            "* **Commitment:** Service requires both good times and difficult times. "
+            "☐ Some doors have keys."
+        )
+        answer = shape_reply(raw)
+        self.assertNotIn("do not use the word", answer)
+        self.assertNotIn("#", answer)
+        self.assertNotIn("☐", answer)
+        self.assertNotRegex(answer, r"(?<!\*)\*(?!\*)")
+        self.assertIn("**The Nature of Service**", answer)
+        self.assertIn("\n\nTo serve effectively", answer)
+        self.assertIn("\n- Commitment:", answer)
+        plain = shape_reply("According to the teaching in *The Giver and His Gifts Full*, tongues are a sign.")
+        self.assertNotIn("*", plain)
+        self.assertIn("The Giver and His Gifts Full", plain)

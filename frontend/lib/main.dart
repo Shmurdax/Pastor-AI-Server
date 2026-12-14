@@ -1691,17 +1691,10 @@ Future<void> _submitMessage(String userText, {required bool addUserMessage, bool
       (data['answer'] as String?) ?? '',
       language: _languageCode,
     );
-    final streamedHadCjk = hasUnexpectedCjk(
-      runtime.streamRaw,
-      language: _languageCode,
+    final raw = replyTextAfterStream(
+      streamed: streamed,
+      serverAnswer: serverAnswer,
     );
-    final looksLikeClip = !streamedHadCjk &&
-        streamed.isNotEmpty &&
-        serverAnswer.isNotEmpty &&
-        streamed.startsWith(serverAnswer) &&
-        serverAnswer.length < streamed.length &&
-        serverAnswer.length >= (streamed.length * 0.7).round();
-    final raw = looksLikeClip || serverAnswer.isEmpty ? streamed : serverAnswer;
     final answer = _boldBibleReferences(raw.isNotEmpty ? raw : streamed);
     final messageId = data['message_id'];
     setState(() {
