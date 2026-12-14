@@ -43,6 +43,7 @@ Map<String, dynamic> _videoJson({
   required String vimeoId,
   required String title,
   String accessTier = 'premium',
+  String publishedAt = '2026-08-12T22:34:00Z',
 }) {
   return {
     'id': id,
@@ -50,7 +51,7 @@ Map<String, dynamic> _videoJson({
     'privacy_hash': 'abc123',
     'title': title,
     'description': 'Walk through the Word',
-    'published_at': '2026-08-12T22:34:00Z',
+    'published_at': publishedAt,
     'duration_seconds': 600,
     'duration_label': '10:00',
     'thumbnail_url': '',
@@ -210,4 +211,295 @@ void main() {
     expect(find.text('Copy of January 4'), findsOneWidget);
     expect(find.text('Welcome to Media'), findsNothing);
   });
+
+  testWidgets('month filter keeps that month from every year', (tester) async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    GoogleFonts.config.allowRuntimeFetching = false;
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1100, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final auth = AuthController(restoreSession: false);
+    auth.token = 'subscriber-token';
+    auth.sessionReady = true;
+    auth.user = const AuthUser(
+      id: '9',
+      email: 'sub@test.com',
+      name: 'Subscriber',
+      isPremium: true,
+      subscriptionStatus: 'active',
+    );
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AuthController>.value(value: auth),
+          ChangeNotifierProvider(create: (_) => LocaleController()),
+        ],
+        child: MaterialApp(
+          home: MediaLibraryScreen(
+            apiService: _mediaApi(
+              token: 'subscriber-token',
+              results: [
+                _videoJson(
+                  id: 1,
+                  vimeoId: 'feb-2024',
+                  title: 'February 2024',
+                  publishedAt: '2024-02-10T15:00:00Z',
+                ),
+                _videoJson(
+                  id: 2,
+                  vimeoId: 'feb-2025',
+                  title: 'February 2025',
+                  publishedAt: '2025-02-03T15:00:00Z',
+                ),
+                _videoJson(
+                  id: 3,
+                  vimeoId: 'mar-2025',
+                  title: 'March 2025',
+                  publishedAt: '2025-03-12T15:00:00Z',
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('February 2024'), findsOneWidget);
+    expect(find.text('February 2025'), findsOneWidget);
+    expect(find.text('March 2025'), findsOneWidget);
+
+    await tester.tap(find.text('Filters'));
+    await tester.pumpAndSettle();
+    expect(find.text('Year'), findsOneWidget);
+    expect(find.text('Month'), findsOneWidget);
+    await tester.tap(find.text('Any month'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('February').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('February 2024'), findsOneWidget);
+    expect(find.text('February 2025'), findsOneWidget);
+    expect(find.text('March 2025'), findsNothing);
+    expect(find.text('2 shown'), findsOneWidget);
+
+    await tester.tap(find.text('Filters'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Any year'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('2025').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('February 2025'), findsOneWidget);
+    expect(find.text('February 2024'), findsNothing);
+    expect(find.text('March 2025'), findsNothing);
+    expect(find.text('1 shown'), findsOneWidget);
+
+    await tester.tap(
+      find.descendant(
+        of: find.widgetWithText(InputChip, 'February'),
+        matching: find.byIcon(Icons.close),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('February 2025'), findsOneWidget);
+    expect(find.text('March 2025'), findsOneWidget);
+    expect(find.text('February 2024'), findsNothing);
+    expect(find.text('2 shown'), findsOneWidget);
+
+    await tester.tap(find.text('Clear filters'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('February 2024'), findsOneWidget);
+    expect(find.text('February 2025'), findsOneWidget);
+    expect(find.text('March 2025'), findsOneWidget);
+    expect(find.text('3 shown'), findsOneWidget);
+  });
+
+  testWidgets('month filter uses the title date when recording is the month before', (tester) async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    GoogleFonts.config.allowRuntimeFetching = false;
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1100, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final auth = AuthController(restoreSession: false);
+    auth.token = 'subscriber-token';
+    auth.sessionReady = true;
+    auth.user = const AuthUser(
+      id: '9',
+      email: 'sub@test.com',
+      name: 'Subscriber',
+      isPremium: true,
+      subscriptionStatus: 'active',
+    );
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AuthController>.value(value: auth),
+          ChangeNotifierProvider(create: (_) => LocaleController()),
+        ],
+        child: MaterialApp(
+          home: MediaLibraryScreen(
+            apiService: _mediaApi(
+              token: 'subscriber-token',
+              results: [
+                _videoJson(
+                  id: 1,
+                  vimeoId: 'jan-4',
+                  title: 'January 4',
+                  publishedAt: '2025-12-27T18:00:00Z',
+                ),
+                _videoJson(
+                  id: 2,
+                  vimeoId: 'dec-20',
+                  title: 'December 20',
+                  publishedAt: '2025-12-20T18:00:00Z',
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    await tester.tap(find.text('Filters'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Any month'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('January').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('January 4'), findsOneWidget);
+    expect(find.text('December 20'), findsNothing);
+    expect(find.text('1 shown'), findsOneWidget);
+
+    await tester.tap(find.text('Clear filters'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Filters'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Any month'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('December').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('December 20'), findsOneWidget);
+    expect(find.text('January 4'), findsNothing);
+
+    await tester.tap(find.text('Clear filters'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Filters'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Any year'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('2026').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('January 4'), findsOneWidget);
+    expect(find.text('December 20'), findsNothing);
+    expect(find.text('1 shown'), findsOneWidget);
+  });
+
+  testWidgets('newest and oldest follow the day in the title', (tester) async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    GoogleFonts.config.allowRuntimeFetching = false;
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1100, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final auth = AuthController(restoreSession: false);
+    auth.token = 'subscriber-token';
+    auth.sessionReady = true;
+    auth.user = const AuthUser(
+      id: '9',
+      email: 'sub@test.com',
+      name: 'Subscriber',
+      isPremium: true,
+      subscriptionStatus: 'active',
+    );
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AuthController>.value(value: auth),
+          ChangeNotifierProvider(create: (_) => LocaleController()),
+        ],
+        child: MaterialApp(
+          home: MediaLibraryScreen(
+            apiService: _mediaApi(
+              token: 'subscriber-token',
+              results: [
+                _videoJson(
+                  id: 1,
+                  vimeoId: 'jan-1',
+                  title: 'January 1',
+                  publishedAt: '2026-03-01T18:00:00Z',
+                ),
+                _videoJson(
+                  id: 2,
+                  vimeoId: 'jan-2',
+                  title: 'January 2',
+                  publishedAt: '2025-12-20T18:00:00Z',
+                ),
+                _videoJson(
+                  id: 3,
+                  vimeoId: 'jan-10',
+                  title: 'January 10',
+                  publishedAt: '2026-01-05T18:00:00Z',
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expectReadingOrder(tester, ['January 10', 'January 2', 'January 1']);
+
+    await tester.tap(find.text('Newest first'));
+    await tester.pumpAndSettle();
+    expect(find.text('Title A–Z'), findsNothing);
+    await tester.tap(find.text('Oldest first').last);
+    await tester.pumpAndSettle();
+
+    expectReadingOrder(tester, ['January 1', 'January 2', 'January 10']);
+  });
+}
+
+void expectReadingOrder(WidgetTester tester, List<String> titles) {
+  for (var i = 0; i < titles.length - 1; i++) {
+    final before = tester.getRect(find.text(titles[i]));
+    final after = tester.getRect(find.text(titles[i + 1]));
+    final earlierRow = before.bottom <= after.top + 1;
+    final sameRow = (before.center.dy - after.center.dy).abs() < 40;
+    expect(
+      earlierRow || (sameRow && before.left < after.left),
+      isTrue,
+      reason: '${titles[i]} should precede ${titles[i + 1]}',
+    );
+  }
 }
