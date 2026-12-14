@@ -393,6 +393,12 @@ class ReplyLengthTests(unittest.TestCase):
         )
         self.assertIn("prodigal son", back.lower())
 
+        short = search_text(
+            "Which verse does that lesson quote?",
+            ["Tell me what the notes teach about the lost son who came home."],
+        )
+        self.assertIn("lost son", short.lower())
+
     def test_history_keeps_later_turns_until_the_budget(self):
         from core.basic_chat import history_block
 

@@ -694,20 +694,14 @@ def search_text(query: str, prior_query: str | list[str] = "") -> str:
     priors = _prior_lines(prior_query)
     if not priors:
         return query
-    named = ""
-    for earlier in priors:
-        if _distinctive_terms(earlier):
-            named = earlier
-            break
-    if not named:
-        return query
     current = _distinctive_terms(query)
     points_back = bool(_POINTS_BACK.search(query or "")) or (
         bool(current) and all(term in _FOLLOWUP_WORDS for term in current)
     )
     if current and not points_back:
         return query
-    return f"{named}\n{query}"
+    # The opening question, even when its subject is a short word such as "son".
+    return f"{priors[0]}\n{query}"
 
 
 def history_turn_limit() -> int:
