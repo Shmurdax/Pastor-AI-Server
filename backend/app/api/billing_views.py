@@ -67,7 +67,7 @@ def subscription_consent_message(period: str, *, terms_url: str = "") -> str:
     else:
         message = (
             "I acknowledge I am subscribing to a monthly Premium plan "
-            "($15/month) that renews until I cancel."
+            "($15/month) that renews until I cancel. If using a promo code, you will be charged automatically after the promotional period ends."
         )
     if terms_url:
         message = f"{message.rstrip('.')} ([Terms]({terms_url}))."
