@@ -49,7 +49,7 @@ Answer from the spiritual teaching. Leave out a contemporary illustration or obj
 
 Seen on Don. "What should a Christian believe about euthanasia?" was answered as a warning about voting for a pro-abortion candidate. "What if my spouse has been unfaithful?" was answered with a sentence about tithing. Those notes do not use the question's word.
 
-Say that the notes do not use that word, then give the closest teaching. Do not rename the other subject as the question. A request word such as prepare, write, sermon, study, or handle is not the subject.
+Give the closest teaching as the answer. Do not announce that the notes do not use the question's word. Do not rename the other subject as the question. A request word such as prepare, write, sermon, study, or handle is not the subject.
 
 ### A passing mention outranked the sermon that teaches the subject
 
@@ -75,7 +75,7 @@ Seen on both. Don's saved reply was cut at 1,100 characters, so sermon notes sto
 
 Let the reply finish. Don's ceiling is 1,400 tokens and 6,500 characters, ending on a sentence only past that. Ron may explain in his assistant's own words. Attribute to Ron only what the notes say.
 
-A developed draft must stay. Do not replace it with the short window around one subject word. When the draft is only a sentence and the note continues, open the note out around that subject. A missing subject still says the notes do not use that word, then gives the closest teaching at length.
+A developed draft must stay. Do not replace it with the short window around one subject word. When the draft is only a sentence and the note continues, open the note out around that subject. Give the closest teaching without announcing that a word is missing. Headings sit on their own line, with a blank line and then the paragraph. Hash marks, asterisks, and box bullets from the sermon file do not appear in the reply.
 
 ### Deck directions were quoted as the teaching
 

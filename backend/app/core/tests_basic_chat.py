@@ -179,8 +179,9 @@ class ReplyLengthTests(unittest.TestCase):
         }]
         draft = "Regarding euthanasia, a Christian should not vote for a pro-abortion candidate."
         answer = answer_from_passages(draft, "What should a Christian believe about euthanasia?", passages)
-        self.assertIn('do not use the word "euthanasia."', answer)
+        self.assertNotIn("do not use the word", answer)
         self.assertIn("Christian Boundaries", answer)
+        self.assertIn("Life is divine", answer)
         self.assertNotIn("pro-abortion candidate", answer)
 
     def test_a_subject_that_is_in_the_notes_keeps_the_reply(self):
@@ -210,7 +211,8 @@ class ReplyLengthTests(unittest.TestCase):
             "What if my spouse has been unfaithful?",
             passages,
         )
-        self.assertIn('do not use the word "unfaithful."', answer)
+        self.assertNotIn("do not use the word", answer)
+        self.assertIn("married couple", answer)
         self.assertNotIn("builds trust", answer)
 
     def test_a_request_to_prepare_notes_is_not_a_missing_subject(self):
@@ -293,3 +295,22 @@ class ReplyLengthTests(unittest.TestCase):
         self.assertIn("Pentecost", answer)
         self.assertIn("edifies the believer", answer)
         self.assertGreater(len(answer), len(draft) + 80)
+
+    def test_inline_marks_become_a_heading_and_a_paragraph(self):
+        from core.basic_chat import shape_reply
+
+        raw = (
+            'The notes do not use the word "prepare." The closest teaching is '
+            "these notes on the vital calling of service. ### The Nature of Service "
+            "To serve effectively requires active, physical participation. "
+            "* **Commitment:** Service requires both good times and difficult times. "
+            "☐ Some doors have keys."
+        )
+        answer = shape_reply(raw)
+        self.assertNotIn("do not use the word", answer)
+        self.assertNotIn("#", answer)
+        self.assertNotIn("☐", answer)
+        self.assertNotRegex(answer, r"(?<!\*)\*(?!\*)")
+        self.assertIn("**The Nature of Service**", answer)
+        self.assertIn("\n\nTo serve effectively", answer)
+        self.assertIn("\n- Commitment:", answer)

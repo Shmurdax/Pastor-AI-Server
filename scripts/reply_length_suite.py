@@ -214,9 +214,6 @@ def grade(query: str, answer: str, passages: list[dict]) -> list[str]:
     text = (answer or "").strip()
     lowered = text.lower()
     count = len(words(text))
-    blob = "\n".join(str(item.get("text") or "") for item in passages).lower()
-    subject = subject_word(query)
-    missing = bool(subject) and subject not in blob and passages
     if not text:
         return ["empty"]
     if any(marker in lowered for marker in REFUSAL):
@@ -229,14 +226,17 @@ def grade(query: str, answer: str, passages: list[dict]) -> list[str]:
         issues.append("invented-step")
     if text[-1] not in ".!?\"”')" and not text.endswith((".", "!", "?")):
         issues.append("cut-off")
-    if missing:
-        # The disclaimer puts the period inside the quotes: word "subject."
-        named = f'do not use the word "{subject}' in lowered
-        if not named:
-            issues.append("wrong-subject")
-        elif count < 70:
-            issues.append("short")
-    elif count < 80:
+    if "do not use the word" in lowered:
+        issues.append("missing-word-disclaimer")
+    if "#" in text:
+        issues.append("hash-mark")
+    if re.search(r"[☐□■▪▫◦‣∙]|[\u25a0-\u25ff\uf000-\uf0ff]", text):
+        issues.append("box-glyph")
+    if re.search(r"(?<!\*)\*(?!\*)", text):
+        issues.append("asterisk")
+    if re.search(r"\*\*[^*\n]+\*\*[^\n]", text):
+        issues.append("heading-inline")
+    if count < 80:
         issues.append("short")
     if (
         "abort" in lowered

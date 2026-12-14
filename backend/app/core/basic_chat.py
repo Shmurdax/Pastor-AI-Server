@@ -556,7 +556,7 @@ def _without_illustration(text: str, query: str) -> str:
 def _passage_context(query: str, passages: list[dict]) -> str:
     blocks = []
     for index, passage in enumerate(passages, start=1):
-        text = _without_illustration(passage.get("text") or "", query)
+        text = _plain_marks(_without_illustration(passage.get("text") or "", query))
         if not text:
             continue
         blocks.append(f"[{index}] {passage['title']}\n{_truncate_for_prompt(text, query)}")
@@ -607,14 +607,18 @@ def pastoral_messages(
         "If the excerpts do not use the question's subject word, name the subject "
         "they do teach. Do not present that other subject as the answer to the question.\n"
         "Do not say the excerpts lack the subject. Do not say they do not contain, "
-        "mention, address, or support an answer. Do not refuse.\n"
+        "mention, address, or support an answer. Do not refuse. "
+        "Do not write that the notes do not use a word.\n"
         "Do not invent a citation.\n"
         "Write a full answer in your own arrangement. Stay warm. "
         "Use several short paragraphs with a blank line between them. "
         "Do not stop after one sentence or a one-line definition. "
-        "When the excerpts contain more than one point, give each point a short "
-        "heading and put its lines in bullets. You choose the order, the headings, "
-        "and the wording. Do not add a heading, a bullet, or a point the excerpts do not support."
+        "When the excerpts contain more than one point, put a short bold heading "
+        "on its own line, then a blank line, then the paragraph for that point. "
+        "Put each bullet on its own line starting with a hyphen, and use bullets when there is more than one line. "
+        "Do not use a hash mark. Do not put a heading or a bullet in the middle of a sentence. "
+        "You choose the order, the headings, and the wording. "
+        "Do not add a heading, a bullet, or a point the excerpts do not support."
     )
     return [
         {
@@ -1027,6 +1031,111 @@ def _reply_words(text: str) -> int:
     return len(re.findall(r"[A-Za-z0-9']+", text or ""))
 
 
+_MISSING_WORD_RE = re.compile(
+    r'(?i)the notes do not use the word "[^"]+"\.?\s*(?:the closest teaching is\s*)?'
+)
+_MARK_CHARS_RE = re.compile(r"[\uf000-\uf0ff\u25a0-\u25ff\u2610\u2611\u2022☐□■▪▫◦‣∙]")
+_SMALL_TITLE = {"a", "an", "and", "for", "from", "in", "of", "on", "the", "to", "with"}
+_SENTENCE_OPENERS = {
+    "if",
+    "it",
+    "our",
+    "that",
+    "there",
+    "these",
+    "they",
+    "this",
+    "to",
+    "true",
+    "we",
+    "when",
+    "you",
+}
+
+
+def _plain_marks(text: str) -> str:
+    """Drop slide bullets and hash marks the chat would show as symbols."""
+    cleaned = _MARK_CHARS_RE.sub(" ", text or "")
+    cleaned = re.sub(r"\s*#{1,6}\s*", " ", cleaned)
+    return " ".join(cleaned.split())
+
+
+def _split_title_body(words: list[str]) -> tuple[str, str] | None:
+    """Separate a title-case heading from the sentence that was written after it."""
+    last_cap = None
+    for index, word in enumerate(words):
+        bare = word.strip("*_:;,.\"'")
+        if not bare:
+            continue
+        low = bare.lower()
+        if bare[:1].isupper() and low not in _SMALL_TITLE:
+            if low in _SENTENCE_OPENERS and last_cap is not None and last_cap >= 2 and index > last_cap:
+                title = " ".join(words[: last_cap + 1]).strip(" -:")
+                body = " ".join(words[last_cap + 1 :]).strip()
+                if len(title.split()) >= 2 and body:
+                    return title, body
+            last_cap = index
+            continue
+        if low not in _SMALL_TITLE and last_cap is not None and last_cap >= 1:
+            title = " ".join(words[: last_cap + 1]).strip(" -:")
+            body = " ".join(words[last_cap + 1 :]).strip()
+            if len(title.split()) >= 2 and body:
+                return title, body
+    return None
+
+
+def _lift_hash_headings(text: str) -> str:
+    parts = re.split(r"\s*#{1,6}\s+", text)
+    if len(parts) == 1:
+        return text
+    blocks = [parts[0].rstrip()]
+    for part in parts[1:]:
+        split = _split_title_body(part.split())
+        if not split:
+            blocks.append(part.strip())
+            continue
+        title, body = split
+        blocks.append(f"**{title.strip('* ')}**\n\n{body}")
+    return "\n\n".join(block for block in blocks if block.strip())
+
+
+def _lift_bold_headings(text: str) -> str:
+    def replace(match: re.Match) -> str:
+        inner = match.group(1).strip()
+        if inner.endswith(":"):
+            return f"\n- {inner}"
+        words = inner.split()
+        if "." in inner or not 1 <= len(words) <= 8:
+            return match.group(0)
+        return f"\n\n**{inner}**\n\n"
+
+    return re.sub(r"\*\*([^*\n]+)\*\*", replace, text)
+
+
+def _lift_bullets(text: str) -> str:
+    cleaned = _MARK_CHARS_RE.sub("\n- ", text)
+    cleaned = re.sub(r"[ \t]+\*(?=\s|$)", "\n- ", cleaned)
+    cleaned = re.sub(r"[ \t]+\*[ \t]+(?=\*\*|[A-Z])", "\n- ", cleaned)
+    cleaned = re.sub(r"[ \t]+-[ \t]+(?=[A-Z*])", "\n- ", cleaned)
+    return cleaned
+
+
+def shape_reply(text: str) -> str:
+    """Turn inline marks into a heading, a blank line, and the paragraph under it."""
+    raw = _MISSING_WORD_RE.sub("", text or "")
+    raw = _lift_bullets(_lift_bold_headings(_lift_hash_headings(raw)))
+    lines = []
+    for line in raw.splitlines():
+        piece = " ".join(line.split())
+        if piece:
+            lines.append(piece)
+        elif lines and lines[-1] != "":
+            lines.append("")
+    shaped = "\n".join(lines).strip()
+    shaped = re.sub(r"\n{3,}", "\n\n", shaped)
+    return shaped.strip()
+
+
 def _without_invented_sentences(answer: str, source: str) -> str:
     """Drop a step the notes never state. Keep the rest of the reply."""
     source_text = (source or "").lower()
@@ -1061,7 +1170,7 @@ def _teaching_window(text: str, terms: list[str]) -> str:
     sentences = [
         sentence
         for sentence in split_sentences(text)
-        if sentence and not _DECK_LINE_RE.search(sentence) and len(sentence) >= 20
+        if sentence and not _DECK_LINE_RE.search(sentence) and len(sentence) >= 12
     ]
     if not sentences:
         return ""
@@ -1078,18 +1187,23 @@ def _teaching_window(text: str, terms: list[str]) -> str:
 
 
 def _developed_teaching(query: str, passages: list[dict]) -> str:
-    """The closest note at length, for a reply that would otherwise be one line."""
+    """The closest notes at length, for a reply that would otherwise be one line."""
     terms = _distinctive_terms(query)
     ranked = sorted(passages, key=lambda item: _passage_rank(item, terms), reverse=True)
+    chunks = []
+    words = 0
     for item in ranked:
-        raw = _without_illustration(item.get("text") or "", query)
+        raw = _plain_marks(_without_illustration(item.get("text") or "", query))
         usable = " ".join(_DECK_LINE_RE.sub(" ", _usable_text(raw, terms)).split()).strip()
         window = _teaching_window(usable, terms)
-        if not window:
+        if _reply_words(window) < 8:
             continue
         title = (item.get("title") or "the notes").strip()
-        return f'In "{title}," the notes say: {window}'
-    return ""
+        chunks.append(f'In "{title}," the notes say: {window}')
+        words += _reply_words(window)
+        if words >= 160 or len(chunks) == 3:
+            break
+    return "\n\n".join(chunks)
 
 
 def _subject_missing(query: str, passages: list[dict]) -> list[str]:
@@ -1117,31 +1231,39 @@ def answer_from_passages(draft: str, query: str, passages: list[dict]) -> str:
     quote = _from_notes(query, passages)
     source = "\n".join(str(item.get("text") or "") for item in passages)
     missing = _subject_missing(query, passages)
-    cleaned = _without_invented_sentences(
-        _without_illustration(_without_refusal_sentences(draft), query),
-        source,
-    )
+    cleaned = _MISSING_WORD_RE.sub(
+        "",
+        _without_invented_sentences(
+            _without_illustration(_without_refusal_sentences(draft), query),
+            source,
+        ),
+    ).strip()
     teaching = _developed_teaching(query, passages) or quote
-    if missing and teaching:
-        return f'The notes do not use the word "{missing[0]}." The closest teaching is {teaching}'
     if not passages:
-        return (cleaned or draft or "").strip()
+        return shape_reply(cleaned or draft or "")
     grounded = bool(cleaned) and (
         _shares_wording(cleaned, quote or source)
         or _overlaps_passage(cleaned, passages)
         or _restates_note(cleaned, passages)
     )
-    if grounded and _reply_words(cleaned) >= 80:
-        return cleaned
+    if missing:
+        chosen = cleaned if grounded and _reply_words(cleaned) >= 80 else (teaching or cleaned)
+    elif grounded and _reply_words(cleaned) >= 80:
+        chosen = cleaned
+    elif grounded and teaching and _reply_words(teaching) > _reply_words(cleaned) + 25:
+        chosen = f"{cleaned}\n\n{teaching}".strip() if cleaned else teaching
+    elif grounded:
+        chosen = cleaned
+    else:
+        chosen = teaching or cleaned
     if (
-        grounded
-        and teaching
-        and _reply_words(teaching) > _reply_words(cleaned) + 25
+        teaching
+        and _reply_words(chosen) < 80
+        and _reply_words(teaching) > _reply_words(chosen) + 20
+        and teaching not in chosen
     ):
-        return f"{cleaned}\n\n{teaching}".strip() if cleaned else teaching
-    if grounded:
-        return cleaned
-    return teaching or cleaned
+        chosen = f"{chosen}\n\n{teaching}".strip() if chosen else teaching
+    return shape_reply(chosen)
 
 
 def stream_llm_tokens(
