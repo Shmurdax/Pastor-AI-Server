@@ -43,11 +43,17 @@ INVENTED = re.compile(
     r"(?i)anoint the respondent|bind the power|spirit of infirmity|simple outline"
 )
 FRAMING = {
-    "about", "after", "again", "bible", "biblical", "believe", "believer",
-    "christian", "church", "could", "does", "from", "have", "help", "jesus",
-    "notes", "pastor", "people", "sermon", "should", "someone", "still",
-    "study", "their", "there", "these", "those", "what", "when", "where",
-    "which", "with", "would",
+    "about", "after", "again", "already", "answer", "believe", "believer",
+    "bible", "biblical", "christian", "christians", "church", "could", "couple",
+    "couples", "does", "explain", "follow", "from", "have", "help", "jesus",
+    "marriage", "notes", "pastor", "people", "permitted", "person", "practice",
+    "prepare", "sermon", "should", "someone", "still", "study", "teach",
+    "their", "there", "these", "those", "wants", "what", "when", "where",
+    "which", "with", "would", "write",
+}
+ANCHORS = {
+    "abortion", "divorce", "euthanasia", "fornication", "homosexual",
+    "pornography", "pronoun", "pronouns", "suicide", "tongues", "transgender",
 }
 
 
@@ -59,10 +65,12 @@ def subject_word(query: str) -> str:
     found = []
     for token in re.findall(r"[A-Za-z']+", query or ""):
         word = token.lower().strip("'")
-        if len(word) < 6 or word in FRAMING or word in found:
+        if len(word) < 5 or word in FRAMING or word in found:
             continue
         found.append(word)
-    return max(found, key=len) if found else ""
+    anchors = [word for word in found if word in ANCHORS]
+    pool = anchors or found
+    return max(pool, key=len) if pool else ""
 
 
 def prompts() -> list[dict]:
