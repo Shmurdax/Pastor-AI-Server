@@ -178,25 +178,33 @@ if command -v psql >/dev/null 2>&1 && [[ -n "${POSTGRES_USER:-}" && -n "${POSTGR
     || su -s /bin/bash postgres -c "psql -c \"CREATE DATABASE ${POSTGRES_DB} OWNER ${POSTGRES_USER};\"" 2>/dev/null || true
 fi
 
+# Older installs wrote collections under $QDRANT_STORAGE/storage because
+# Qdrant defaulted to ./storage. A start that points at the parent opens an
+# empty collections directory and the sermon index looks missing.
+resolve_qdrant_storage_path() {
+  local base="${QDRANT_STORAGE}"
+  if [[ -d "$base/storage/collections/sermon_brain" && ! -d "$base/collections/sermon_brain" ]]; then
+    printf '%s\n' "$base/storage"
+    return
+  fi
+  printf '%s\n' "$base"
+}
+
 # Qdrant
 if ! curl -sf "http://127.0.0.1:${QDRANT_PORT}/readyz" >/dev/null 2>&1 \
    && ! curl -sf "http://127.0.0.1:${QDRANT_PORT}/" >/dev/null 2>&1; then
   [[ -x "$QDRANT_BIN" ]] || die "Qdrant binary missing at $QDRANT_BIN"
   stop_screen qdrant
-  # Qdrant uses ./storage relative to cwd — point it at persistent volume
-  mkdir -p "${QDRANT_STORAGE}"
-  # Prefer config via env if supported; else run from storage parent with symlink
-  STORAGE_PARENT="$(dirname "${QDRANT_STORAGE}")"
-  if [[ ! -e "$STORAGE_PARENT/storage" ]]; then
-    ln -sfn "${QDRANT_STORAGE}" "$STORAGE_PARENT/storage" 2>/dev/null || true
-  fi
+  QDRANT_LIVE_STORAGE="$(resolve_qdrant_storage_path)"
+  mkdir -p "${QDRANT_LIVE_STORAGE}"
+  log "Qdrant storage: ${QDRANT_LIVE_STORAGE}"
+  # This qdrant build rejects --storage-path. The env var is the switch
+  # that selects the directory. Passing the flag makes the process exit and
+  # the fallback then opens the parent folder, which has no collection.
   screen -dmS qdrant bash -c "
-    cd '${QDRANT_STORAGE}/..' &&
-    mkdir -p storage &&
     export QDRANT__SERVICE__HTTP_PORT=${QDRANT_PORT} &&
-    export QDRANT__STORAGE__STORAGE_PATH='${QDRANT_STORAGE}' &&
-    '${QDRANT_BIN}' --storage-path '${QDRANT_STORAGE}' >> '${LOG_DIR}/qdrant.log' 2>&1 ||
-    '${QDRANT_BIN}' >> '${LOG_DIR}/qdrant.log' 2>&1
+    export QDRANT__STORAGE__STORAGE_PATH='${QDRANT_LIVE_STORAGE}' &&
+    exec '${QDRANT_BIN}' >> '${LOG_DIR}/qdrant.log' 2>&1
   "
   sleep 4
   curl -sf "http://127.0.0.1:${QDRANT_PORT}/" >/dev/null \
