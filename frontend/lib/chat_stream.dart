@@ -83,6 +83,20 @@ String replyTextAfterStream({
   return streamed;
 }
 
+/// How far to paint a reply that arrived in one piece, so the words come
+/// onto the screen instead of appearing all at once.
+int nextReplyRevealEnd(int shown, String target) {
+  if (shown >= target.length) return target.length;
+  if (shown < 0) shown = 0;
+  var next = shown + 48;
+  if (next >= target.length) return target.length;
+  final newline = target.indexOf('\n', shown + 1);
+  if (newline != -1 && newline < next) return newline + 1;
+  final space = target.lastIndexOf(' ', next);
+  if (space > shown) return space + 1;
+  return next;
+}
+
 bool isStreamingAiMessage(Map<String, dynamic> message) {
   return message['role'] == 'ai' && message['streaming'] == true;
 }

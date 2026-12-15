@@ -295,7 +295,20 @@ class _ChatScreenState extends State<ChatScreen>
   final _controller = TextEditingController();
   final _scrollController = ScrollController();
   final _streamScroll = ChatStreamScrollPolicy();
-  bool _programmaticScroll = false;
+  Timer? _replyRevealTimer;
+  String _revealTarget = '';
+  int _visibleReplyChars = 0;
+  ChatSessionRuntime? _revealRuntime;
+  String? _revealSessionId;
+  late final ChatStreamFollow _streamFollow = ChatStreamFollow(
+    policy: _streamScroll,
+    controller: _scrollController,
+    isGenerating: () => _sessions.current.isGenerating,
+    onPinned: () {
+      if (!mounted || !_showBackToBottomButton) return;
+      setState(() => _showBackToBottomButton = false);
+    },
+  );
   final _chatFocusNode = FocusNode();
   final _inputAreaKey = GlobalKey();
   final stt.SpeechToText _speechToText = stt.SpeechToText();
@@ -1219,6 +1232,7 @@ final bibleRefRegex = RegExp(
     if (_speechToText.isListening) {
       _speechToText.stop();
     }
+    _replyRevealTimer?.cancel();
     _sessions.disposeAll(cancelledText: '');
     _pulseController.dispose();
     _libraryDrawerController.dispose();
@@ -1299,59 +1313,9 @@ final bibleRefRegex = RegExp(
   }
 
   // ─── Helpers ────────────────────────────────────────────────────────────────
-  double _distanceFromBottom() {
-    if (!_scrollController.hasClients) return 0;
-    final position = _scrollController.position;
-    return position.maxScrollExtent - position.pixels;
-  }
-
-  bool _onChatScrollNotification(ScrollNotification notification) {
-    if (notification.depth != 0 || _programmaticScroll) return false;
-
-    if (notification is ScrollStartNotification &&
-        notification.dragDetails != null) {
-      _streamScroll.onUserDragStart();
-    } else if (notification is ScrollUpdateNotification) {
-      final delta = notification.scrollDelta ?? 0;
-      if (delta < 0) {
-        _streamScroll.onUserScrollTowardStart();
-      } else if (delta > 0) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) return;
-          _streamScroll.onUserScrollTowardEnd(_distanceFromBottom());
-        });
-      }
-    } else if (notification is ScrollEndNotification) {
-      _streamScroll.onUserDragEnd(
-        notification.metrics.maxScrollExtent - notification.metrics.pixels,
-      );
-    }
-    return false;
-  }
-
-  void _jumpToBottom() {
-    if (!_scrollController.hasClients) return;
-    final position = _scrollController.position;
-    final distance = position.maxScrollExtent - position.pixels;
-    if (distance <= 1) return;
-    _programmaticScroll = true;
-    try {
-      _scrollController.jumpTo(position.maxScrollExtent);
-    } finally {
-      _programmaticScroll = false;
-    }
-    if (mounted && _showBackToBottomButton) {
-      setState(() => _showBackToBottomButton = false);
-    }
-  }
-
   void _scrollToBottom({bool followStream = false}) {
     if (followStream) {
-      if (!_streamScroll.shouldFollowStream) return;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!_streamScroll.shouldFollowStream) return;
-        _jumpToBottom();
-      });
+      _streamFollow.followLatest();
       return;
     }
 
@@ -1733,7 +1697,79 @@ final bibleRefRegex = RegExp(
     _sendMessage();
   }
 
+  void _stopReplyReveal() {
+    _replyRevealTimer?.cancel();
+    _replyRevealTimer = null;
+  }
+
+  void _flushReplyReveal() {
+    _stopReplyReveal();
+    final runtime = _revealRuntime;
+    if (runtime == null || _revealTarget.isEmpty) return;
+    _visibleReplyChars = _revealTarget.length;
+    applyChatStreamDelta(runtime.messages, _revealTarget);
+  }
+
+  void _stepReplyReveal() {
+    final runtime = _revealRuntime;
+    final target = _revealTarget;
+    if (!mounted || runtime == null || target.isEmpty) {
+      _stopReplyReveal();
+      return;
+    }
+    if (_visibleReplyChars > target.length) {
+      _visibleReplyChars = target.length;
+    }
+    if (_visibleReplyChars >= target.length) {
+      _stopReplyReveal();
+      return;
+    }
+    _visibleReplyChars = nextReplyRevealEnd(_visibleReplyChars, target);
+    applyChatStreamDelta(runtime.messages, target.substring(0, _visibleReplyChars));
+    setState(() {});
+    if (_revealSessionId == _sessions.currentSessionId) {
+      _scrollToBottom(followStream: true);
+    }
+    if (_visibleReplyChars >= target.length) {
+      _stopReplyReveal();
+    }
+  }
+
+  void _ensureReplyReveal() {
+    if (_replyRevealTimer != null) return;
+    _stepReplyReveal();
+    if (_visibleReplyChars >= _revealTarget.length) return;
+    _replyRevealTimer = Timer.periodic(const Duration(milliseconds: 32), (_) {
+      _stepReplyReveal();
+    });
+  }
+
+  void _queueReplyReveal(
+    ChatSessionRuntime runtime,
+    String display,
+    String boundSessionId,
+  ) {
+    if (boundSessionId != _sessions.currentSessionId) {
+      applyChatStreamDelta(runtime.messages, display);
+      setState(() {});
+      return;
+    }
+    _revealRuntime = runtime;
+    _revealSessionId = boundSessionId;
+    _revealTarget = display;
+    _ensureReplyReveal();
+  }
+
+  Future<void> _waitForReplyReveal() async {
+    while (mounted &&
+        _replyRevealTimer != null &&
+        _visibleReplyChars < _revealTarget.length) {
+      await Future.delayed(const Duration(milliseconds: 20));
+    }
+  }
+
   void _stopResponse() {
+    _flushReplyReveal();
     final runtime = _sessions.current;
     if (!runtime.isLoading &&
         runtime.activeClient == null &&
@@ -1761,12 +1797,7 @@ final bibleRefRegex = RegExp(
       sanitizeVisibleChatText(runtime.streamRaw, language: _languageCode),
     );
     if (!mounted || !_isCurrentStream(runtime, epoch)) return;
-    applyChatStreamDelta(runtime.messages, display);
-    // Refresh the visible thread and/or sidebar generating indicators.
-    setState(() {});
-    if (boundSessionId == _sessions.currentSessionId) {
-      _scrollToBottom(followStream: true);
-    }
+    _queueReplyReveal(runtime, display, boundSessionId);
   }
 
   void _replaceStreamText(String text, int epoch, String boundSessionId) {
@@ -1777,6 +1808,11 @@ final bibleRefRegex = RegExp(
       sanitizeVisibleChatText(runtime.streamRaw, language: _languageCode),
     );
     if (!mounted || !_isCurrentStream(runtime, epoch)) return;
+    _stopReplyReveal();
+    _revealRuntime = runtime;
+    _revealSessionId = boundSessionId;
+    _revealTarget = display;
+    _visibleReplyChars = display.length;
     applyChatStreamDelta(runtime.messages, display);
     setState(() {});
     if (boundSessionId == _sessions.currentSessionId) {
@@ -1816,6 +1852,11 @@ Future<void> _submitMessage(String userText, {required bool addUserMessage, bool
   // Only one in-flight reply per chat; other chats may still stream.
   if (runtime.isGenerating) return;
 
+  _stopReplyReveal();
+  _revealTarget = '';
+  _visibleReplyChars = 0;
+  _revealRuntime = null;
+  _revealSessionId = null;
   final client = http.Client();
   final epoch = runtime.beginStream(client: client);
   if (epoch == null) {
@@ -1845,6 +1886,8 @@ Future<void> _submitMessage(String userText, {required bool addUserMessage, bool
       isCancelled: () =>
           runtime.streamCancelled || epoch != runtime.streamEpoch,
     );
+    if (!mounted || !_isCurrentStream(runtime, epoch)) return;
+    await _waitForReplyReveal();
     if (!mounted || !_isCurrentStream(runtime, epoch)) return;
     await _persistSessionId();
     if (!mounted || !_isCurrentStream(runtime, epoch)) return;
@@ -2939,8 +2982,8 @@ Future<void> _submitMessage(String userText, {required bool addUserMessage, bool
                     constraints: const BoxConstraints(maxWidth: 1100),
                     child: Stack(
                       children: [
-                        NotificationListener<ScrollNotification>(
-                          onNotification: _onChatScrollNotification,
+                        NotificationListener<Notification>(
+                          onNotification: _streamFollow.handle,
                           child: ListView.builder(
                             controller: _scrollController,
                             physics: const AlwaysScrollableScrollPhysics(),

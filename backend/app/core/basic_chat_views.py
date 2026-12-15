@@ -30,7 +30,6 @@ from api.permissions import HasPremiumAccess
 
 from .live_chat_history import upsert_live_chat_turn
 from .basic_chat import (
-    REFUSAL,
     fit_pastoral_length,
     history_block,
     history_turn_limit,
@@ -151,8 +150,6 @@ def _complete_reply(query: str, session_id: str, user):
     looked_up = search_text(query, prior_queries)
     passages = retrieve_passages(looked_up)
     scripture = cited_text(looked_up)
-    if not passages and not scripture:
-        return passages, REFUSAL
     answer = fit_pastoral_length(
         "".join(stream_llm_tokens(query, passages, history, scripture)).strip()
     )
@@ -229,22 +226,18 @@ def _stream_events(*, query: str, session_id: str, user):
         passages = yield from _call_with_keepalives(lambda: retrieve_passages(looked_up))
         scripture = cited_text(looked_up)
         yield sse_keepalive()
-        if not passages and not scripture:
-            answer = REFUSAL
-            yield sse_pack({"type": "delta", "text": answer})
-        else:
-            parts = []
-            for text in _token_stream_from(
-                lambda: stream_llm_tokens(query, passages, history, scripture)
-            ):
-                if text is None:
-                    yield sse_keepalive()
-                    continue
-                parts.append(text)
-                yield sse_pack({"type": "delta", "text": text})
-            # The done payload is the same text already shown. A second trim
-            # would delete sentences the person just watched.
-            answer = "".join(parts).strip()
+        parts = []
+        for text in _token_stream_from(
+            lambda: stream_llm_tokens(query, passages, history, scripture)
+        ):
+            if text is None:
+                yield sse_keepalive()
+                continue
+            parts.append(text)
+            yield sse_pack({"type": "delta", "text": text})
+        # The done payload is the same text already shown. A second trim
+        # would delete sentences the person just watched.
+        answer = "".join(parts).strip()
         if not answer:
             yield sse_pack(
                 {
