@@ -11,7 +11,6 @@ from rest_framework.test import APITestCase
 
 from api.models import Profile
 from core.basic_chat import (
-    REFUSAL,
     SEARCH_CHUNK_KINDS,
     _from_notes,
     _search_qdrant,
@@ -411,18 +410,24 @@ class SingleReplyAPITests(APITestCase):
         token = Token.objects.get(user=self.user)
         self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
 
-    def test_empty_search_refuses_without_calling_the_model(self):
+    def test_empty_search_still_asks_the_model(self):
+        def fake_stream(query, passages, history="", scripture=""):
+            self.assertEqual(passages, [])
+            self.assertIn("Matthew", query)
+            yield "Blessed are the poor in spirit."
+
         with patch("core.basic_chat_views.retrieve_passages", return_value=[]), patch(
             "core.basic_chat_views.stream_llm_tokens",
-            side_effect=AssertionError("model"),
+            side_effect=fake_stream,
         ):
             res = self.client.post(
                 "/api/chat/",
-                {"query": "What is the capital of France?", "session_id": "refuse"},
+                {"query": "Sermon notes on Matthew 5:1-20", "session_id": "sermon"},
                 format="json",
             )
         self.assertEqual(res.status_code, 200)
-        self.assertEqual(res.data["answer"], REFUSAL)
+        self.assertEqual(res.data["answer"], "Blessed are the poor in spirit.")
+        self.assertNotIn("do not support", res.data["answer"].lower())
         self.assertNotIn("pipeline", res.data)
         self.assertEqual(res.data["sources"], [])
 

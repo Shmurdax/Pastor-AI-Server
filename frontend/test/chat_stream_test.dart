@@ -2,6 +2,17 @@ import 'package:flutter_application_1/chat_stream.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('a long reply is revealed in steps that land on a word', () {
+    const target = 'Faith is trust in God and it grows through the word.';
+    final first = nextReplyRevealEnd(0, target);
+    expect(first, lessThan(target.length));
+    expect(target.substring(0, first).endsWith(' '), isTrue);
+
+    final rest = nextReplyRevealEnd(first, target);
+    expect(rest, greaterThan(first));
+    expect(nextReplyRevealEnd(target.length, target), target.length);
+  });
+
   test('consumeSseChunk parses delta and done events', () {
     final carry = StringBuffer();
     final first = consumeSseChunk(
