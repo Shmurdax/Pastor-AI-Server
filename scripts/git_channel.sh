@@ -3,7 +3,7 @@
 #
 #   development      — all new work (christian-ai-dev)
 #   master           — production pin (christian-ai-prd)
-#   response_testing — reply-pipeline pod; does not follow development
+#   response_testing — reply-test GPU pod; does not follow development
 #
 # Override order:
 #   1. PASTOR_GIT_BRANCH env

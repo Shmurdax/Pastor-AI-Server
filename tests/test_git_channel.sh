@@ -7,7 +7,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT/scripts/git_channel.sh"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-unset PASTOR_GIT_BRANCH REPO_BRANCH
+unset PASTOR_GIT_BRANCH REPO_BRANCH RUNPOD_POD_ID
 DIR="$(mktemp -d)"
 trap 'rm -rf "$DIR"' EXIT
 
@@ -97,6 +97,49 @@ git -C "$STICKY" checkout -q -b development
 [[ "$(pastor_resolve_git_channel "$STICKY")" == "development" ]] \
   || fail "development checkout should still follow its channel file"
 rm -rf "$STICKY"
+
+# christian-ai-test is a RunPod GPU host whose copied checkout and env still
+# say development. christian-ai-dev is the CPU pod and stays on development.
+# A GPU machine that is not a RunPod pod is not the test server.
+REPLY="$(mktemp -d)"
+git init -q -b development "$REPLY"
+git -C "$REPLY" config user.email test@example.com
+git -C "$REPLY" config user.name test
+printf 'x\n' > "$REPLY/file"
+git -C "$REPLY" add file
+git -C "$REPLY" commit -qm init
+printf 'development\n' > "$REPLY/.git_channel"
+FAKE_GPU="$(mktemp -d)"
+printf '%s\n' '#!/bin/sh' 'exit 0' > "$FAKE_GPU/nvidia-smi"
+chmod +x "$FAKE_GPU/nvidia-smi"
+FAKE_CPU="$(mktemp -d)"
+printf '%s\n' '#!/bin/sh' 'exit 1' > "$FAKE_CPU/nvidia-smi"
+chmod +x "$FAKE_CPU/nvidia-smi"
+(
+  export RUNPOD_POD_ID=reply-test PASTOR_GIT_BRANCH=development REPO_BRANCH=development
+  export PATH="$FAKE_GPU:$PATH"
+  [[ "$(pastor_resolve_git_channel "$REPLY")" == "response_testing" ]]
+) || fail "reply-test GPU pod must pull response_testing while the checkout is still development"
+(
+  unset RUNPOD_POD_ID
+  export PASTOR_GIT_BRANCH=development REPO_BRANCH=development
+  export PATH="$FAKE_GPU:$PATH"
+  [[ "$(pastor_resolve_git_channel "$REPLY")" == "development" ]]
+) || fail "a GPU machine that is not a RunPod pod must keep development"
+(
+  export RUNPOD_POD_ID=christian-ai-dev PASTOR_GIT_BRANCH=development REPO_BRANCH=development
+  export PATH="$FAKE_CPU:$PATH"
+  [[ "$(pastor_resolve_git_channel "$REPLY")" == "development" ]]
+) || fail "CPU dev pod must stay on development"
+printf 'master\n' > "$REPLY/.git_channel"
+(
+  export RUNPOD_POD_ID=christian-ai-prd PASTOR_GIT_BRANCH=master
+  unset REPO_BRANCH
+  export PATH="$FAKE_GPU:$PATH"
+  [[ "$(pastor_resolve_git_channel "$REPLY")" == "master" ]]
+) || fail "production GPU pod must stay on master"
+unset RUNPOD_POD_ID PASTOR_GIT_BRANCH REPO_BRANCH
+rm -rf "$REPLY" "$FAKE_GPU" "$FAKE_CPU"
 UPSTREAM="$(mktemp -d)"
 CLONE="$(mktemp -d)"
 git init -q -b master "$UPSTREAM"
