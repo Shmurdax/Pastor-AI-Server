@@ -58,8 +58,8 @@ promote_main() {
   source "$ROOT/scripts/sync_git_channel.sh"
 
   cd "$ROOT"
-  # Same sticky rule as deploy: a response_testing checkout promotes that
-  # branch even when a copied env still names development.
+  # Same rule as deploy: the reply-test GPU pod promotes response_testing
+  # even when a copied env still names development.
   SOURCE_BRANCH="$(pastor_resolve_git_channel "$ROOT")"
   case "$SOURCE_BRANCH" in
     development|response_testing) ;;

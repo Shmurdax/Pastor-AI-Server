@@ -278,8 +278,9 @@ dev_pipeline_main() {
   local before after path code allowed attempts pause try ready matched
 
   WS="${WORKSPACE_ROOT:-$ROOT}"
-  # Sticky resolve: a reply-test checkout stays on response_testing even when
-  # the volume still carries the copied development channel and env.
+  # The reply-test GPU pod resolves to response_testing even when the
+  # copied volume still names development. A checkout already on that
+  # branch stays there as well.
   CHANNEL="$(pastor_resolve_git_channel "$WS")"
   case "$CHANNEL" in
     development|response_testing) ;;

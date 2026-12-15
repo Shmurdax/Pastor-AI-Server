@@ -248,7 +248,7 @@ git -C "$DEV" add file
 git -C "$DEV" commit -qm init
 printf 'development\n' > "$DEV/.git_channel"
 (
-  unset PASTOR_GIT_BRANCH REPO_BRANCH
+  unset PASTOR_GIT_BRANCH REPO_BRANCH RUNPOD_POD_ID
   # shellcheck source=/dev/null
   source "$ROOT/scripts/git_channel.sh"
   # shellcheck source=/dev/null

@@ -26,6 +26,8 @@
 #   0 synced (or skip)
 #   1 fetch/reset failed — onboot may fail-open so the pod still boots
 
+_PASTOR_SYNC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 _pastor_git_log() {
   if declare -F log >/dev/null 2>&1; then
     log "$@"
@@ -67,6 +69,19 @@ pastor_flutter_web_dirty() {
     | grep -q .
 }
 
+# christian-ai-test was copied from christian-ai-dev, so the checkout,
+# .git_channel, and PASTOR_GIT_BRANCH still say development. That host is
+# the RunPod GPU pod. christian-ai-dev is the CPU pod, so it stays on
+# development. Production resolves to master before this check.
+pastor_reply_test_host() {
+  [[ -n "${RUNPOD_POD_ID:-}" ]] || return 1
+  if ! declare -F pastor_has_gpu >/dev/null 2>&1; then
+    # shellcheck source=/dev/null
+    source "$_PASTOR_SYNC_DIR/pod_profile.sh" || return 1
+  fi
+  pastor_has_gpu
+}
+
 pastor_resolve_git_channel() {
   local ws="${1:-${WS:-${WORKSPACE_ROOT:-/workspace/pastor-ai}}}"
   local channel head
@@ -82,13 +97,16 @@ pastor_resolve_git_channel() {
     return
   fi
   if [[ -n "${PASTOR_GIT_BRANCH:-}${REPO_BRANCH:-}" ]]; then
-    pastor_git_channel "$ws"
-    return
+    channel="$(pastor_git_channel "$ws")"
   elif [[ -f "$ws/.git_channel" ]]; then
     channel="$(pastor_git_channel "$ws")"
   else
     # Missing channel file: production pin. Dev pods persist .git_channel.
     channel="master"
+  fi
+  if [[ "$channel" == "development" ]] && pastor_reply_test_host; then
+    printf '%s\n' "response_testing"
+    return
   fi
   printf '%s\n' "$channel"
 }
