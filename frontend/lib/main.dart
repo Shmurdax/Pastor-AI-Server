@@ -295,7 +295,15 @@ class _ChatScreenState extends State<ChatScreen>
   final _controller = TextEditingController();
   final _scrollController = ScrollController();
   final _streamScroll = ChatStreamScrollPolicy();
-  bool _programmaticScroll = false;
+  late final ChatStreamFollow _streamFollow = ChatStreamFollow(
+    policy: _streamScroll,
+    controller: _scrollController,
+    isGenerating: () => _sessions.current.isGenerating,
+    onPinned: () {
+      if (!mounted || !_showBackToBottomButton) return;
+      setState(() => _showBackToBottomButton = false);
+    },
+  );
   final _chatFocusNode = FocusNode();
   final _inputAreaKey = GlobalKey();
   final stt.SpeechToText _speechToText = stt.SpeechToText();
@@ -1299,59 +1307,9 @@ final bibleRefRegex = RegExp(
   }
 
   // ─── Helpers ────────────────────────────────────────────────────────────────
-  double _distanceFromBottom() {
-    if (!_scrollController.hasClients) return 0;
-    final position = _scrollController.position;
-    return position.maxScrollExtent - position.pixels;
-  }
-
-  bool _onChatScrollNotification(ScrollNotification notification) {
-    if (notification.depth != 0 || _programmaticScroll) return false;
-
-    if (notification is ScrollStartNotification &&
-        notification.dragDetails != null) {
-      _streamScroll.onUserDragStart();
-    } else if (notification is ScrollUpdateNotification) {
-      final delta = notification.scrollDelta ?? 0;
-      if (delta < 0) {
-        _streamScroll.onUserScrollTowardStart();
-      } else if (delta > 0) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) return;
-          _streamScroll.onUserScrollTowardEnd(_distanceFromBottom());
-        });
-      }
-    } else if (notification is ScrollEndNotification) {
-      _streamScroll.onUserDragEnd(
-        notification.metrics.maxScrollExtent - notification.metrics.pixels,
-      );
-    }
-    return false;
-  }
-
-  void _jumpToBottom() {
-    if (!_scrollController.hasClients) return;
-    final position = _scrollController.position;
-    final distance = position.maxScrollExtent - position.pixels;
-    if (distance <= 1) return;
-    _programmaticScroll = true;
-    try {
-      _scrollController.jumpTo(position.maxScrollExtent);
-    } finally {
-      _programmaticScroll = false;
-    }
-    if (mounted && _showBackToBottomButton) {
-      setState(() => _showBackToBottomButton = false);
-    }
-  }
-
   void _scrollToBottom({bool followStream = false}) {
     if (followStream) {
-      if (!_streamScroll.shouldFollowStream) return;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!_streamScroll.shouldFollowStream) return;
-        _jumpToBottom();
-      });
+      _streamFollow.followLatest();
       return;
     }
 
@@ -2939,8 +2897,8 @@ Future<void> _submitMessage(String userText, {required bool addUserMessage, bool
                     constraints: const BoxConstraints(maxWidth: 1100),
                     child: Stack(
                       children: [
-                        NotificationListener<ScrollNotification>(
-                          onNotification: _onChatScrollNotification,
+                        NotificationListener<Notification>(
+                          onNotification: _streamFollow.handle,
                           child: ListView.builder(
                             controller: _scrollController,
                             physics: const AlwaysScrollableScrollPhysics(),
