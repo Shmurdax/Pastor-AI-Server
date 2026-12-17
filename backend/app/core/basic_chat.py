@@ -781,10 +781,12 @@ def pastoral_messages(
         "If the closest line uses the question's word as a figure of speech, "
         "include the sentences around it and say what that figure stands for. "
         "Do not answer with that line alone.\n"
-        "If the excerpts do not use the question's subject word, name the subject "
-        "they do teach. Do not present that other subject as the answer to the question.\n"
+        "If the excerpts do not use the question's subject word, give the closest "
+        "teaching anyway. Do not present a different subject as if it were the question.\n"
         "Do not say the excerpts lack the subject. Do not say they do not contain, "
         "mention, address, or support an answer. Do not refuse. "
+        "Do not say a word appears only in passing, or that the notes are not a "
+        "teaching on the subject. Do not offer condolences instead of the teaching. "
         "Do not write that the notes do not use a word.\n"
         "Do not invent a citation.\n"
         "Write a full answer in your own arrangement. Stay warm. "
@@ -846,7 +848,21 @@ _REFUSAL_MARKERS = (
     "i am sorry",
     "i cannot",
     "cannot provide",
+    "cannot answer",
+    "can't answer",
     "no excerpt",
+    "no answer",
+    "do not have an answer",
+    "don't have an answer",
+    "does not have an answer",
+    "doesn't have an answer",
+    "in passing",
+    "not a teaching",
+    "aren't a teaching",
+    "my condolences",
+    "offer condolence",
+    "condolence and support",
+    "sorry for your loss",
 )
 
 
@@ -858,8 +874,14 @@ def _refuses(answer: str) -> bool:
 def _without_refusal_sentences(answer: str) -> str:
     kept = []
     for sentence in re.split(r"(?<=[.!?])\s+", (answer or "").strip()):
-        if sentence and not _refuses(sentence):
-            kept.append(sentence)
+        piece = sentence.strip()
+        if not piece or _refuses(piece):
+            continue
+        # A chunk that begins mid-sentence ("his ceremony now.") is not the teaching.
+        first = next((char for char in piece if char.isalpha()), "")
+        if first.islower():
+            continue
+        kept.append(piece)
     return " ".join(kept).strip()
 
 
@@ -1486,6 +1508,9 @@ def answer_from_passages(draft: str, query: str, passages: list[dict]) -> str:
         ),
     ).strip()
     teaching = _developed_teaching(query, passages) or quote
+    # A disclaimer plus a scrap ("You want?") is not an answer. Use the note.
+    if passages and teaching and _reply_words(cleaned) < 8:
+        cleaned = ""
     if not passages:
         return shape_reply(cleaned or draft or "")
     grounded = bool(cleaned) and (
