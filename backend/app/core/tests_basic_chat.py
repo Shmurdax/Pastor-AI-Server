@@ -425,3 +425,55 @@ class ReplyLengthTests(unittest.TestCase):
         )
         self.assertNotIn("Pastor Mark", shown)
         self.assertNotIn("Page 4", shown)
+
+    def test_a_passing_mention_disclaimer_is_replaced_by_the_teaching(self):
+        from core.basic_chat import answer_from_passages
+
+        passages = [{
+            "title": "God's Leader of the New Wineskin",
+            "text": (
+                "A wedding is a covenant before God. "
+                "The couple vows to love and to honor one another. "
+                "The ceremony gathers the church to witness that covenant."
+            ),
+            "score": 0.8,
+        }]
+        draft = (
+            'The notes mention "ceremony" in passing in "God\'s Leader of the New Wineskin." '
+            "They are not a teaching on that subject. his ceremony now. You want?"
+        )
+        answer = answer_from_passages(
+            draft,
+            "What order of service does Dr. Cottle give for a wedding ceremony?",
+            passages,
+        )
+        lowered = answer.lower()
+        self.assertNotIn("in passing", lowered)
+        self.assertNotIn("not a teaching", lowered)
+        self.assertNotIn("you want", lowered)
+        self.assertNotIn("his ceremony now", lowered)
+        self.assertIn("covenant", lowered)
+
+    def test_a_condolence_refusal_is_replaced_by_the_closest_note(self):
+        from core.basic_chat import answer_from_passages
+
+        passages = [{
+            "title": "Comfort in Grief",
+            "text": (
+                "The Lord is near to the brokenhearted. "
+                "We weep with those who weep and we carry their burden to God in prayer."
+            ),
+            "score": 0.8,
+        }]
+        draft = (
+            "I can offer condolence and support, but the notes do not have an answer to that."
+        )
+        answer = answer_from_passages(
+            draft,
+            "What should I say to a family at a funeral?",
+            passages,
+        )
+        lowered = answer.lower()
+        self.assertNotIn("do not have an answer", lowered)
+        self.assertNotIn("condolence", lowered)
+        self.assertIn("brokenhearted", lowered)
