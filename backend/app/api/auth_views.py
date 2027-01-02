@@ -305,6 +305,18 @@ class GoogleAuthView(APIView):
                 user.save(update_fields=["first_name", "last_name"])
 
         profile = getattr(user, "profile", None)
+        # An unverified password signup has not proved mailbox ownership. Google
+        # has, so drop that password and any tokens issued before this sign-in.
+        if (
+            not created
+            and profile is not None
+            and not profile.email_verified
+            and user.has_usable_password()
+        ):
+            user.set_unusable_password()
+            user.save(update_fields=["password"])
+            Token.objects.filter(user=user).delete()
+
         update_fields = []
         if profile is not None and picture and profile.avatar_url != picture:
             profile.avatar_url = picture
