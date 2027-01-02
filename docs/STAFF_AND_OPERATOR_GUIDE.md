@@ -61,7 +61,7 @@ There are four kinds of people. The same email account can be both a member and 
 
 **Staff status** is the switch that unlocks ministry tools in the app. **Superuser** is the extra switch for full Django admin (users, documents, subscriptions). Typical client staff who manage the library and memberships should be **staff + superuser**, or staff with the specific admin permissions you want them to have.
 
-The install creates a default admin account (`admin` / `admin123` unless overridden). Change that password before handing the server to a client.
+The install creates a staff admin account named `admin`. The password lives only in `config.env` as `DJANGO_SUPERUSER_PASSWORD`. Use a unique password, keep it out of chat and git, and change it in Django admin if staff need a new one. Restarting the server does not rewrite an existing admin password.
 
 ---
 
