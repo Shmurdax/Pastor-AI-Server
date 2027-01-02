@@ -13,11 +13,13 @@ from api.models import Profile
 from core.basic_chat import (
     SEARCH_CHUNK_KINDS,
     _from_notes,
+    _passage_context,
     _search_qdrant,
     answer_from_passages,
     pastoral_messages,
     retrieve_passages,
     subject_query,
+    verify_attributed_claims,
 )
 from core.scripture_expand import expand_query
 
@@ -339,6 +341,151 @@ class SermonSearchTests(APITestCase):
             passages,
         )
         self.assertIn("leap over a wall", kept)
+
+    def test_passage_context_keeps_the_sermon_title_on_each_excerpt(self):
+        context = _passage_context(
+            "first fruit",
+            [{"title": "First Fruit", "text": "The tithe of first fruit belongs in the local church."}],
+        )
+        self.assertIn("Sermon: First Fruit", context)
+        prompt = pastoral_messages(
+            "What is the tithe of first fruit?",
+            [{"title": "First Fruit", "text": "The tithe of first fruit belongs in the local church."}],
+        )
+        system = prompt[0]["content"]
+        self.assertIn("Credit a sermon title only with teaching that is in that excerpt", system)
+        self.assertIn("write that detail in your own voice", system)
+
+    def test_first_fruit_rules_are_not_credited_to_generous_living(self):
+        passages = [
+            {
+                "title": "First Fruit",
+                "text": (
+                    "The tithe of first fruit is 10% of total family income. "
+                    "The tithe of first fruit belongs in the local church. "
+                    "The tithe of first fruit should never be directed or earmarked. "
+                    "The tithe of first fruit should be in God's house before one dime of the income is spent."
+                ),
+            },
+            {
+                "title": "Generous Living",
+                "text": "Generous living means sharing what God has given and holding money with an open hand.",
+            },
+        ]
+        draft = (
+            'According to the teaching in "Generous Living," the tithe of first fruit '
+            "is 10% of total family income. The tithe of first fruit belongs in the local church. "
+            "The tithe of first fruit should never be directed or earmarked."
+        )
+        answer = answer_from_passages(
+            draft,
+            "What is the tithe of first fruit, and where do the notes say it belongs?",
+            passages,
+        )
+        self.assertIn("First Fruit", answer)
+        self.assertNotIn("Generous Living", answer)
+        self.assertIn("local church", answer)
+
+    def test_a_neighbor_sermon_is_not_folded_into_the_lazarus_story(self):
+        passages = [
+            {
+                "title": "Lazarus",
+                "text": (
+                    "Lazarus is sick. Jesus is late. Lazarus is dead. "
+                    "The reason Jesus tarried is because there was a need for those around him "
+                    "to be taken to the next level, from a healing to a resurrection."
+                ),
+            },
+            {
+                "title": "The Fear Not's of Christmas",
+                "text": (
+                    "On His Mother's side, Jesus wept at the tomb of His friend Lazarus. "
+                    "On His Father's side, He called Lazarus back to life and abolished death."
+                ),
+            },
+        ]
+        draft = (
+            'In "Lazarus," Jesus tarried so those around him could be taken to the next level, '
+            "from a healing to a resurrection.\n\n"
+            'In "The Fear Not\'s of Christmas," Jesus wept at the tomb of His friend Lazarus '
+            "and later called Lazarus back to life."
+        )
+        answer = answer_from_passages(
+            draft,
+            "Tell the story of Lazarus from Pastor Don's notes. What is the main point?",
+            passages,
+        )
+        self.assertIn("next level", answer)
+        self.assertNotIn("Fear Not", answer)
+        self.assertNotIn("Mother's side", answer)
+
+    def test_a_named_comparison_keeps_both_sermons(self):
+        passages = [
+            {
+                "title": "Download This",
+                "text": (
+                    "You shall receive power when the Holy Spirit has come upon you, "
+                    "and you shall be witnesses to Me. The promise of the Holy Spirit is for all who are called."
+                ),
+            },
+            {
+                "title": "Full Fledged Pentecostals",
+                "text": (
+                    "On the Day of Pentecost they were filled with the Holy Spirit and began to speak with other tongues. "
+                    "Full-fledged people are people of prayer."
+                ),
+            },
+        ]
+        draft = (
+            'In "Full Fledged Pentecostals," they were filled with the Holy Spirit and began to speak with other tongues. '
+            'In "Download This," the Holy Spirit gives power to be witnesses, and the promise is for all who are called.'
+        )
+        answer = answer_from_passages(
+            draft,
+            "Compare what Download This and Full Fledged Pentecostals teach about Pentecost and the Holy Spirit.",
+            passages,
+        )
+        self.assertIn("Download This", answer)
+        self.assertIn("Full Fledged Pentecostals", answer)
+        self.assertIn("witnesses", answer)
+
+    def test_an_own_voice_detail_is_kept_when_it_is_not_credited_to_don(self):
+        passages = [
+            {
+                "title": "First Fruit",
+                "text": "The tithe of first fruit belongs in the local church before one dime is spent.",
+            }
+        ]
+        draft = (
+            'In "First Fruit," the tithe of first fruit belongs in the local church before one dime is spent. '
+            "A practical reminder is to set that first portion aside before the rest of the bills are paid."
+        )
+        answer = verify_attributed_claims(
+            draft,
+            "Where does the tithe of first fruit belong?",
+            passages,
+        )
+        self.assertIn("local church", answer)
+        self.assertIn("practical reminder", answer)
+
+    def test_a_false_credit_to_pastor_don_is_removed(self):
+        passages = [
+            {
+                "title": "First Fruit",
+                "text": "The tithe of first fruit belongs in the local church.",
+            }
+        ]
+        draft = (
+            'In "First Fruit," the tithe of first fruit belongs in the local church. '
+            "Pastor Don teaches that first fruit must be wired to a missions agency."
+        )
+        answer = verify_attributed_claims(
+            draft,
+            "Where does the tithe of first fruit belong?",
+            passages,
+        )
+        self.assertIn("local church", answer)
+        self.assertNotIn("missions agency", answer)
 
     def test_a_passing_mention_loses_to_the_sentence_about_the_subject(self):
         passages = [

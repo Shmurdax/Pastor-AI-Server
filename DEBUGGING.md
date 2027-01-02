@@ -21,6 +21,12 @@ Seen on Don. A thin pornography question came back as an altar-worker protocol: 
 
 Keep the closest real teaching. Do not add a policy or a list of steps the excerpt does not state. On Don, `answer_from_passages` replaces that kind of draft with the note.
 
+### A line from one sermon credited to another
+
+Seen on Don. First-fruit rules from *First Fruit* were credited to *Generous Living*. A Lazarus answer then folded *The Fear Not's of Christmas* into the Lazarus story.
+
+Credit a sermon title only with teaching that is in that excerpt. If a true detail is not in the notes, write it in the assistant's own voice and do not attribute it to Pastor Don. Check attributed claims against the cited excerpts before the reply is shown, including the streamed reply.
+
 ### Fabricated teachings credited to Dr. Cottle
 
 Seen on Ron. Replies invented Greek terms, a chair analogy, and confrontation rules, then attributed them to Ron on subjects such as abortion and pornography.
