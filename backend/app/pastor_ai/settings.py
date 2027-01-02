@@ -89,6 +89,7 @@ TEMPLATES = [
 ]
 
 WSGI_APPLICATION = 'pastor_ai.wsgi.application'
+TEST_RUNNER = 'pastor_ai.test_runner.CacheClearingDiscoverRunner'
 
 
 # Database

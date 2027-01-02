@@ -1,9 +1,11 @@
 # Base Web Framework
-django>=4.2,<5.0
-djangorestframework
-django-cors-headers
-gunicorn
-whitenoise[brotli]
+# Django 4.2 left support on 2026-04-07. 5.2 LTS is supported through April 2028.
+django==5.2.20
+# 3.18.2+ fixes CVE-2026-114138. 3.18.x requires Django >=5.2.
+djangorestframework==3.18.3
+django-cors-headers==4.9.0
+gunicorn==27.0.1
+whitenoise[brotli]==6.12.0
 google-auth>=2.0
 requests>=2.31
 
@@ -30,7 +32,9 @@ pydantic>=2.0
 openai
 huggingface-hub
 numpy
-pypdf
+# Latest published release. Advisory GHSA-rvrg-hgq3-7xhv names 7.5.0 as the
+# fix for CVE-2026-156183, but 7.5.0 is not on PyPI yet.
+pypdf==7.4.2
 fpdf2>=2.7.0
 python-docx
 beautifulsoup4>=4.12
