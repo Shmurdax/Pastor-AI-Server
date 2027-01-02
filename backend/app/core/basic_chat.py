@@ -1556,7 +1556,11 @@ def _match_retrieved_title(cited: str, titles: Iterable[str]) -> str:
         title_n = _norm_title(title)
         if not title_n:
             continue
-        if cited_n == title_n or cited_n in title_n or title_n in cited_n:
+        if cited_n == title_n or cited_n in title_n:
+            return title
+        # A Bible quotation can contain a sermon word. It is the title only
+        # when the quotation is essentially that title.
+        if title_n in cited_n and len(cited_n) <= len(title_n) + 12:
             return title
     return ""
 
@@ -1590,11 +1594,16 @@ def _cited_titles(sentence: str, blobs: dict[str, str]) -> list[str]:
         title = _match_retrieved_title(match, blobs)
         if title and title not in found:
             found.append(title)
+    text_n = _norm_title(text)
+    names_a_source = bool(re.search(r"(?i)\b(?:sermon|notes|teaching|according to)\b", text))
     for title in blobs:
+        title_n = _norm_title(title)
+        if not title_n or title in found:
+            continue
         pattern = (
             rf'(?i)\b(?:in|from|according to(?: the teaching in)?)\s+"?{re.escape(title)}"?'
         )
-        if re.search(pattern, text) and title not in found:
+        if re.search(pattern, text) or (names_a_source and title_n in text_n):
             found.append(title)
     return found
 
@@ -1659,6 +1668,34 @@ def _primary_title(blobs: dict[str, str], query: str) -> str:
     return max(blobs, key=score)
 
 
+def _neighbor_only_hits(sentence: str, primary: str, blobs: dict[str, str]) -> tuple[str, int]:
+    """Count claim words that a neighbor sermon has and the requested sermon does not."""
+    terms = _claim_terms(sentence)
+    primary_blob = (blobs.get(primary) or "").lower()
+    best = ""
+    best_hits = 0
+    for title, blob in blobs.items():
+        if title == primary:
+            continue
+        lowered = blob.lower()
+        hits = sum(1 for term in terms if term in lowered and term not in primary_blob)
+        if hits > best_hits:
+            best, best_hits = title, hits
+    return best, best_hits
+
+
+def _drop_empty_headings(lines: list[str]) -> list[str]:
+    cleaned: list[str] = []
+    for index, line in enumerate(lines):
+        heading = line.startswith("**") and line.endswith("**")
+        if heading:
+            following = next((item for item in lines[index + 1 :] if item.strip()), "")
+            if not following or (following.startswith("**") and following.endswith("**")):
+                continue
+        cleaned.append(line)
+    return cleaned
+
+
 def verify_attributed_claims(answer: str, query: str, passages: list[dict]) -> str:
     """Keep a citation only when the named sermon actually says it.
 
@@ -1673,12 +1710,15 @@ def verify_attributed_claims(answer: str, query: str, passages: list[dict]) -> s
     primary = _primary_title(blobs, query)
     primary_hits = _subject_hits(blobs[primary], query)
     kept_lines: list[str] = []
+    section_neighbor = ""
     for line in (answer or "").splitlines():
         stripped = line.strip()
         if not stripped:
             if kept_lines and kept_lines[-1] != "":
                 kept_lines.append("")
             continue
+        if stripped.startswith("**") and stripped.endswith("**"):
+            section_neighbor = ""
         sentences = re.split(r"(?<=[.!?])\s+", stripped)
         kept_sentences: list[str] = []
         for sentence in sentences:
@@ -1691,15 +1731,22 @@ def verify_attributed_claims(answer: str, query: str, passages: list[dict]) -> s
                 cited_score = _support_ratio(piece, blobs[title], title)
                 best, best_score = _best_title(piece, blobs, title)
                 title_hits = _subject_hits(blobs[title], query)
-                query_names_title = bool(_norm_title(title)) and _norm_title(title) in _norm_title(query)
+                query_names_title = _query_names_title(query, title)
                 primary_support = _support_ratio(piece, blobs[primary], title)
+                neighbor_title, neighbor_hits = _neighbor_only_hits(piece, primary, blobs)
                 if (
                     title != primary
                     and not query_names_title
                     and primary_hits >= 1
-                    and title_hits <= primary_hits
-                    and primary_support < 0.34
+                    and (
+                        neighbor_hits >= 1
+                        or (
+                            title_hits <= primary_hits
+                            and primary_support < 0.34
+                        )
+                    )
                 ):
+                    section_neighbor = title
                     drop = True
                     break
                 if cited_score < 0.34 and best and best != title and best_score >= 0.45:
@@ -1708,10 +1755,26 @@ def verify_attributed_claims(answer: str, query: str, passages: list[dict]) -> s
                 elif cited_score < 0.28 and best_score < 0.34 and _OWN_VOICE_RE.search(piece):
                     drop = True
                     break
+                elif neighbor_title and neighbor_hits >= 2 and not _query_names_title(query, neighbor_title):
+                    section_neighbor = neighbor_title
+                    drop = True
+                    break
             if drop:
                 continue
+            separated = bool(_SEPARATED_VOICE_RE.search(piece))
+            neighbor_title, neighbor_hits = _neighbor_only_hits(piece, primary, blobs)
+            if (
+                neighbor_title
+                and not _query_names_title(query, neighbor_title)
+                and neighbor_hits >= 2
+            ):
+                section_neighbor = neighbor_title
+                continue
+            if section_neighbor and not _query_names_title(query, section_neighbor):
+                primary_support = _support_ratio(piece, blobs[primary])
+                if neighbor_hits >= 1 or separated or primary_support < 0.45:
+                    continue
             if not cited:
-                separated = bool(_SEPARATED_VOICE_RE.search(piece))
                 primary_support = _support_ratio(piece, blobs[primary])
                 best, best_score = _best_title(piece, blobs)
                 folded_neighbor = (
@@ -1736,7 +1799,7 @@ def verify_attributed_claims(answer: str, query: str, passages: list[dict]) -> s
             kept_sentences.append(piece)
         if kept_sentences:
             kept_lines.append(" ".join(kept_sentences))
-    verified = "\n".join(kept_lines).strip()
+    verified = "\n".join(_drop_empty_headings(kept_lines)).strip()
     return verified or answer
 
 

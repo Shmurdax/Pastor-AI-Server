@@ -427,6 +427,7 @@ class SermonSearchTests(APITestCase):
                 "title": "Lazarus",
                 "text": (
                     "Lazarus is sick. Jesus is late. Lazarus is dead. "
+                    "Jesus wept at the tomb of His friend Lazarus and called Lazarus back to life. "
                     "The reason Jesus tarried is because there was a need for those around him "
                     "to be taken to the next level, from a healing to a resurrection."
                 ),
@@ -443,6 +444,8 @@ class SermonSearchTests(APITestCase):
         draft = (
             "Lazarus was sick, Jesus tarried, and the delay took those around him "
             "to the next level, from a healing to a resurrection.\n\n"
+            "**The Dual Nature of Christ**\n\n"
+            "In the sermon The Fear Not's of Christmas, the life of Christ is viewed through two lenses. "
             "On His Mother's side, He wept at the tomb of His friend Lazarus. "
             "On His Father's side, He called Lazarus back to life and abolished death. "
             "On His Mother's side, He was buried in a borrowed tomb."
