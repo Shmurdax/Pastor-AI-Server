@@ -57,4 +57,25 @@ grep -q "DEFAULT_FROM_EMAIL=\"Nordin's AI <info@thenordins.org>\"" "$DIR/config.
 bash -c "set -a; source '$DIR/config.env'; set +a" \
   || fail "quoted config.env still cannot be sourced"
 
+# Optional keys must not abort a pipefail caller when the line is absent.
+cat > "$DIR/no-sidecar.env" <<'EOF'
+DJANGO_DEBUG=false
+VLLM_URL=https://example.test/v1
+EOF
+missing="$(
+  set -euo pipefail
+  pastor_env_file_get "$DIR/no-sidecar.env" SEARCH_SIDECAR_URL
+  printf 'reached'
+)"
+[[ "$missing" == "reached" ]] || fail "missing key aborted pipefail caller: $missing"
+[[ -z "$(pastor_env_file_get "$DIR/no-sidecar.env" SEARCH_SIDECAR_URL)" ]] \
+  || fail "missing key should print empty"
+
+cat > "$DIR/sidecar.env" <<'EOF'
+SEARCH_SIDECAR_URL="https://gpu.example.test"
+SEARCH_SIDECAR_URL='https://gpu.example.test/v2'
+EOF
+[[ "$(pastor_env_file_get "$DIR/sidecar.env" SEARCH_SIDECAR_URL)" == "https://gpu.example.test/v2" ]] \
+  || fail "last sidecar url: $(pastor_env_file_get "$DIR/sidecar.env" SEARCH_SIDECAR_URL)"
+
 echo "OK"
