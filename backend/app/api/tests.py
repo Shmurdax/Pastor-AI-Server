@@ -354,7 +354,41 @@ class GoogleAuthViewTests(TestCase):
         self.assertEqual(res.data["user"]["email"], "existing@example.com")
         self.assertTrue(res.data["user"]["email_verified"])
         self.assertEqual(User.objects.filter(username="existing@example.com").count(), 1)
+        user.refresh_from_db()
         self.assertTrue(user.has_usable_password())
+        self.assertTrue(user.check_password("ExistingPass123"))
+
+    @patch("api.auth_views.google_id_token.verify_oauth2_token")
+    def test_google_sign_in_replaces_unverified_password_account(self, mock_verify):
+        attacker = User.objects.create_user(
+            username="victim@example.com",
+            email="victim@example.com",
+            password="AttackerPass123",
+        )
+        attacker.profile.email_verified = False
+        attacker.profile.save(update_fields=["email_verified"])
+        attacker_token = Token.objects.create(user=attacker)
+        mock_verify.return_value = {
+            "email": "victim@example.com",
+            "email_verified": True,
+            "name": "Victim",
+            "picture": "",
+        }
+
+        res = self.client.post(self.url, {"id_token": "fake-id-token"}, format="json")
+
+        self.assertEqual(res.status_code, 200, res.data)
+        attacker.refresh_from_db()
+        attacker.profile.refresh_from_db()
+        self.assertTrue(attacker.profile.email_verified)
+        self.assertFalse(attacker.has_usable_password())
+        self.assertFalse(Token.objects.filter(key=attacker_token.key).exists())
+        login = self.client.post(
+            "/api/auth/login/",
+            {"email": "victim@example.com", "password": "AttackerPass123"},
+            format="json",
+        )
+        self.assertEqual(login.status_code, 401)
 
     @patch("api.auth_views.google_id_token.verify_oauth2_token", side_effect=ValueError("bad token"))
     def test_invalid_id_token_returns_401(self, _mock_verify):
@@ -1628,8 +1662,14 @@ class EmailVerificationTests(TestCase):
                 )
         self.assertEqual(res.status_code, 200, res.data)
         self.assertTrue(res.data["user"]["email_verified"])
+        self.assertFalse(res.data["user"]["has_usable_password"])
+        self.user.refresh_from_db()
         self.user.profile.refresh_from_db()
         self.assertTrue(self.user.profile.email_verified)
+        self.assertFalse(self.user.has_usable_password())
+        self.assertFalse(self.user.check_password("VerifyPass123!"))
+        self.assertFalse(Token.objects.filter(key=self.token).exists())
+        self.assertTrue(Token.objects.filter(user=self.user, key=res.data["token"]).exists())
 
 
 def _rsa_service_account_info():
