@@ -435,9 +435,9 @@ class SermonSearchTests(APITestCase):
             {
                 "title": "The Fear Not's of Christmas",
                 "text": (
-                    "On His Mother's side, Jesus wept at the tomb of His friend Lazarus. "
-                    "On His Father's side, He called Lazarus back to life and abolished death. "
-                    "On His Mother's side, He was buried in a borrowed tomb."
+                    "On His Mother’s side, Jesus wept at the tomb of His friend Lazarus. "
+                    "On His Father’s side, He called Lazarus back to life and abolished death. "
+                    "On His Mother’s side, He was buried in a borrowed tomb."
                 ),
             },
         ]
@@ -457,6 +457,7 @@ class SermonSearchTests(APITestCase):
         )
         self.assertIn("next level", answer)
         self.assertNotIn("Mother's side", answer)
+        self.assertNotIn("Mother’s side", answer)
         self.assertNotIn("borrowed tomb", answer)
         self.assertNotIn("abolished death", answer)
 

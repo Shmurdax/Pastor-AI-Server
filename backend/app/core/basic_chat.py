@@ -1565,10 +1565,14 @@ def _match_retrieved_title(cited: str, titles: Iterable[str]) -> str:
     return ""
 
 
+def _fold_marks(text: str) -> str:
+    return (text or "").replace("’", "'").replace("‘", "'").replace("`", "'")
+
+
 def _claim_terms(sentence: str, cited_title: str = "") -> list[str]:
-    text = sentence or ""
+    text = _fold_marks(sentence)
     if cited_title:
-        text = re.sub(re.escape(cited_title), " ", text, flags=re.I)
+        text = re.sub(re.escape(_fold_marks(cited_title)), " ", text, flags=re.I)
     words: list[str] = []
     for word in re.findall(r"[A-Za-z']{4,}", text.lower()):
         if word in _CLAIM_STOP or word in words:
@@ -1581,7 +1585,7 @@ def _support_ratio(sentence: str, blob: str, cited_title: str = "") -> float:
     terms = _claim_terms(sentence, cited_title)
     if len(terms) < 3:
         return 1.0
-    lowered = (blob or "").lower()
+    lowered = _fold_marks(blob).lower()
     hits = sum(1 for term in terms if term in lowered)
     return hits / len(terms)
 
@@ -1671,17 +1675,34 @@ def _primary_title(blobs: dict[str, str], query: str) -> str:
 def _neighbor_only_hits(sentence: str, primary: str, blobs: dict[str, str]) -> tuple[str, int]:
     """Count claim words that a neighbor sermon has and the requested sermon does not."""
     terms = _claim_terms(sentence)
-    primary_blob = (blobs.get(primary) or "").lower()
+    primary_blob = _fold_marks(blobs.get(primary) or "").lower()
     best = ""
     best_hits = 0
     for title, blob in blobs.items():
         if title == primary:
             continue
-        lowered = blob.lower()
-        hits = sum(1 for term in terms if term in lowered and term not in primary_blob)
-        if hits > best_hits:
+        lowered = _fold_marks(blob).lower()
+        only = [term for term in terms if term in lowered and term not in primary_blob]
+        hits = len(only)
+        if hits > best_hits or (
+            hits == best_hits and any(len(term) >= 6 for term in only)
+        ):
             best, best_hits = title, hits
     return best, best_hits
+
+
+def _neighbor_claim(sentence: str, primary: str, blobs: dict[str, str], query: str) -> bool:
+    title, hits = _neighbor_only_hits(sentence, primary, blobs)
+    if not title or _query_names_title(query, title) or hits < 1:
+        return False
+    if hits >= 2:
+        return True
+    primary_blob = _fold_marks(blobs.get(primary) or "").lower()
+    neighbor_blob = _fold_marks(blobs.get(title) or "").lower()
+    return any(
+        len(term) >= 6 and term in neighbor_blob and term not in primary_blob
+        for term in _claim_terms(sentence)
+    )
 
 
 def _drop_empty_headings(lines: list[str]) -> list[str]:
@@ -1763,12 +1784,8 @@ def verify_attributed_claims(answer: str, query: str, passages: list[dict]) -> s
                 continue
             separated = bool(_SEPARATED_VOICE_RE.search(piece))
             neighbor_title, neighbor_hits = _neighbor_only_hits(piece, primary, blobs)
-            if (
-                neighbor_title
-                and not _query_names_title(query, neighbor_title)
-                and neighbor_hits >= 2
-            ):
-                section_neighbor = neighbor_title
+            if _neighbor_claim(piece, primary, blobs, query):
+                section_neighbor = neighbor_title or section_neighbor
                 continue
             if section_neighbor and not _query_names_title(query, section_neighbor):
                 primary_support = _support_ratio(piece, blobs[primary])
