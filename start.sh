@@ -74,6 +74,8 @@ ensure_qdrant_binary || warn "Qdrant binary missing — collections will not loa
 source "$SCRIPT_DIR/gpu_runtime.sh"
 # shellcheck disable=SC1091
 source "$SCRIPT_DIR/vllm_runtime.sh"
+# shellcheck disable=SC1091
+source "$SCRIPT_DIR/scripts/pod_profile.sh"
 chat_apply_config "$CONFIG_ENV"
 pastor_load_env_file "$CONFIG_ENV"
 gpu_detect
@@ -237,6 +239,9 @@ GPU_SEARCH_SIDECAR=0
 if gpu_search_sidecar_wanted; then
   GPU_SEARCH_SIDECAR=1
 fi
+# Localhost when this pod also serves the website. A model-only pod publishes
+# the proxy and sidecar so the website pod can reach them.
+GPU_SERVICE_HOST="$(pastor_gpu_service_bind_host)"
 # A CPU pod can still call a remote GPU search endpoint. Keep a non-local http or https URL.
 # A local GPU sidecar, when this machine has one, replaces it below.
 SEARCH_SIDECAR_URL=""
@@ -346,6 +351,7 @@ if [[ "${NEED_VLLM_START:-0}" == "1" ]]; then
     die "Refusing to start vLLM without VLLM_API_KEY"
   fi
   GPU_API_PROXY_PORT="${GPU_API_PROXY_PORT:-8013}"
+  GPU_SERVICE_HOST="$(pastor_gpu_service_bind_host)"
   screen -dmS vllm bash -c "
     source '${VENV_DIR}/bin/activate' &&
     ${CUDA_DEV_EXPORT}
@@ -377,11 +383,11 @@ if [[ "${NEED_VLLM_START:-0}" == "1" ]]; then
     cd '${APP_DIR}' &&
     export VLLM_API_KEY='${VLLM_PUBLISH_KEY}' &&
     export VLLM_UPSTREAM='http://127.0.0.1:${VLLM_PORT}' &&
-    export GPU_API_PROXY_HOST='127.0.0.1' &&
+    export GPU_API_PROXY_HOST='${GPU_SERVICE_HOST}' &&
     export GPU_API_PROXY_PORT='${GPU_API_PROXY_PORT}' &&
     exec python -m core.gpu_api_proxy >> '${LOG_DIR}/gpu_api_proxy.log' 2>&1
   "
-  log "Model API proxy on :${GPU_API_PROXY_PORT} (vLLM stays on localhost:${VLLM_PORT})"
+  log "Model API proxy on ${GPU_SERVICE_HOST}:${GPU_API_PROXY_PORT} (vLLM stays on localhost:${VLLM_PORT})"
   log "vLLM starting on :${VLLM_PORT} (first load downloads model — check ${LOG_DIR}/vllm.log)"
   if [[ "$GPU_SEARCH_SIDECAR" == "1" ]]; then
     if ! wait_vllm_ready; then
@@ -418,7 +424,7 @@ if [[ "$GPU_SEARCH_SIDECAR" == "1" ]]; then
       export HF_TOKEN='${HUGGING_FACE_HUB_TOKEN:-${HF_TOKEN:-}}' &&
       export VLLM_API_KEY='${VLLM_API_KEY:-${RUNPOD_API_KEY:-}}' &&
       export PYTHONUNBUFFERED=1 &&
-      exec python -u manage.py run_search_sidecar --host 127.0.0.1 --port ${SEARCH_SIDECAR_PORT} \
+      exec python -u manage.py run_search_sidecar --host ${GPU_SERVICE_HOST:-127.0.0.1} --port ${SEARCH_SIDECAR_PORT} \
         >> '${LOG_DIR}/search_sidecar.log' 2>&1
     "
     log "Sermon search sidecar starting on :${SEARCH_SIDECAR_PORT}"
@@ -645,9 +651,16 @@ screen -ls | grep -q 'video-ingest' && log "Video ingest worker on screen video-
   || warn "Video ingest worker did not start — see ${LOG_DIR}/video_ingest_worker.log"
 
 # Tunnel. Production uses a named Cloudflare tunnel; tokens.env may still say ngrok.
-# TUNNEL=off keeps this pod from taking the public hostname.
-if [[ "${TUNNEL:-}" == "off" || "${TUNNEL:-}" == "none" ]]; then
-  log "Cloudflare tunnel left off"
+# A model pod must not claim the public hostname. TUNNEL=off and PUBLIC_SITE=0
+# also keep this pod from taking it. PUBLIC_SITE=1 keeps the tunnel on a single
+# GPU pod that serves the website itself.
+if ! pastor_public_site_wanted; then
+  stop_screen cloudflared
+  stop_screen ngrok
+  # Drop a leftover connector so this pod cannot keep sharing the public hostname.
+  pkill -f 'cloudflared tunnel' 2>/dev/null || true
+  rm -f "$WS/public_url.txt"
+  log "Cloudflare tunnel left off — this pod does not serve the public site"
 else
 if [[ "${TUNNEL:-}" == "ngrok" ]] && ! command -v ngrok >/dev/null 2>&1; then
   warn "TUNNEL=ngrok but ngrok is not installed — using cloudflared"

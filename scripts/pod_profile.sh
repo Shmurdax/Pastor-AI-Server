@@ -8,6 +8,10 @@
 #
 # Production is the always-on GPU pod (local vLLM, named tunnel, channel master).
 # Development is the CPU pod (serverless GPU, quick tunnel, channel development).
+# A split deploy keeps the named tunnel on the website pod. The model pod sets
+# PUBLIC_SITE=0, or leaves it unset while vLLM runs locally, so start.sh does
+# not claim the public hostname. A single GPU pod that also serves the website
+# sets PUBLIC_SITE=1.
 
 pastor_pod_ws() {
   printf '%s\n' "${1:-${WS:-${WORKSPACE_ROOT:-/workspace/pastor-ai}}}"
@@ -48,6 +52,38 @@ pastor_vllm_mode_name() {
     printf 'local\n'
   else
     printf 'serverless\n'
+  fi
+}
+
+# True when this host should publish the public website tunnel.
+# A model pod that another website calls must not start cloudflared.
+pastor_public_site_wanted() {
+  local site
+  case "${TUNNEL:-}" in
+    off|none) return 1 ;;
+  esac
+  site="$(printf '%s' "${PUBLIC_SITE:-}" | tr '[:upper:]' '[:lower:]')"
+  case "$site" in
+    0|no|off|false) return 1 ;;
+    1|yes|on|true) return 0 ;;
+  esac
+  if declare -F vllm_use_local_server >/dev/null 2>&1; then
+    if vllm_use_local_server; then
+      return 1
+    fi
+  elif [[ "$(pastor_vllm_mode_name)" == "local" ]]; then
+    return 1
+  fi
+  return 0
+}
+
+# Model ports stay on localhost when this same pod serves the website.
+# A model-only pod publishes them so the website pod can call them.
+pastor_gpu_service_bind_host() {
+  if pastor_public_site_wanted; then
+    printf '127.0.0.1\n'
+  else
+    printf '0.0.0.0\n'
   fi
 }
 
