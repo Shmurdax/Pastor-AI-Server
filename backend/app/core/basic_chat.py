@@ -1712,18 +1712,30 @@ def _neighbor_only_hits(sentence: str, primary: str, blobs: dict[str, str]) -> t
     return best, best_hits
 
 
+def _possessive_neighbor_term(term: str) -> bool:
+    bare = term.replace("'", "")
+    return bare in {"mothers", "fathers"} or term.endswith("'s")
+
+
 def _neighbor_claim(sentence: str, primary: str, blobs: dict[str, str], query: str) -> bool:
+    """Drop a neighbor's distinctive claim, not a paraphrase that shares ordinary words."""
     title, hits = _neighbor_only_hits(sentence, primary, blobs)
     if not title or _query_names_title(query, title) or hits < 1:
         return False
-    if hits >= 2:
-        return True
     primary_blob = _fold_marks(blobs.get(primary) or "").lower()
     neighbor_blob = _fold_marks(blobs.get(title) or "").lower()
-    return any(
-        len(term) >= 6 and _term_in(term, neighbor_blob) and not _term_in(term, primary_blob)
+    only = [
+        term
         for term in _claim_terms(sentence)
-    )
+        if _term_in(term, neighbor_blob) and not _term_in(term, primary_blob)
+    ]
+    if any(_possessive_neighbor_term(term) for term in only):
+        return True
+    if _support_ratio(sentence, blobs.get(primary) or "") >= 0.45:
+        return False
+    if hits >= 2:
+        return True
+    return any(len(term) >= 6 for term in only)
 
 
 def _isolate_headings(text: str) -> str:

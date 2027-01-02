@@ -466,6 +466,40 @@ class SermonSearchTests(APITestCase):
         self.assertNotIn("Dual Nature", answer)
         self.assertNotIn("Father's side", answer)
 
+    def test_a_lazarus_paraphrase_stays_when_a_neighbor_shares_ordinary_words(self):
+        passages = [
+            {
+                "title": "Lazarus",
+                "text": (
+                    "Lazarus is dead. Jesus tarried so those around him could be taken to the next level. "
+                    "Jesus was glad he was not there so that they would believe. "
+                    "God is excellent at taking what was meant for evil and using it for eternal good."
+                ),
+            },
+            {
+                "title": "The Fear Not's of Christmas",
+                "text": (
+                    "People experience the presence of God. On His Fathers side, He called Lazarus back to life. "
+                    "The revelation of Christ includes his death and resurrection."
+                ),
+            },
+        ]
+        draft = (
+            "The story of Lazarus reveals that Jesus sometimes delays so those around him can experience him in a new way.\n\n"
+            "Jesus was glad that he was not present when Lazarus was sick so that the people would believe. "
+            "God uses even the things that were meant for evil to achieve an eternal good."
+        )
+        answer = answer_from_passages(
+            draft,
+            "Using only the Lazarus sermon notes, what is the main point of that story?",
+            passages,
+        )
+        self.assertIn("delays", answer)
+        self.assertIn("believe", answer)
+        self.assertIn("eternal good", answer)
+        self.assertNotIn("Fathers side", answer)
+        self.assertNotIn("Father's side", answer)
+
     def test_a_named_comparison_keeps_both_sermons(self):
         passages = [
             {
