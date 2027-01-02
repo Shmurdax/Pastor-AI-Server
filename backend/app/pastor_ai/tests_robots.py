@@ -57,7 +57,7 @@ class RobotsAndNoindexIntegrationTests(TestCase):
         response = self.client.post("/api/chat/", data={}, content_type="application/json")
         self.assertEqual(response["X-Robots-Tag"], NOINDEX_HEADER_VALUE)
 
-    def test_legacy_generation_routes_stay_removed(self):
+    def test_chat_translate_and_legacy_chat_require_auth(self):
         # /api/chat/ is the basic retrieval stream and requires a Premium token.
         chat = self.client.post("/api/chat/", data={}, content_type="application/json")
         self.assertEqual(chat.status_code, 401)
@@ -67,11 +67,13 @@ class RobotsAndNoindexIntegrationTests(TestCase):
         self.assertEqual(warmup.status_code, 200)
         self.assertTrue(warmup.json()["ok"])
         self.assertEqual(warmup["X-Robots-Tag"], NOINDEX_HEADER_VALUE)
-        for path in ("/api/translate/", "/chat/"):
-            response = self.client.post(path, data={}, content_type="application/json")
-            self.assertEqual(response.status_code, 404, path)
-            if path.startswith("/api/"):
-                self.assertEqual(response["X-Robots-Tag"], NOINDEX_HEADER_VALUE)
+        # /api/translate/ retranslates a visible reply when the display language changes.
+        translate = self.client.post("/api/translate/", data={}, content_type="application/json")
+        self.assertEqual(translate.status_code, 401)
+        self.assertEqual(translate["X-Robots-Tag"], NOINDEX_HEADER_VALUE)
+        # /chat/ is the legacy alias of the same Premium chat route.
+        legacy = self.client.post("/chat/", data={}, content_type="application/json")
+        self.assertEqual(legacy.status_code, 401)
 
     def test_home_does_not_have_noindex_header(self):
         response = self.client.get("/")
