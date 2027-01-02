@@ -65,6 +65,10 @@ pastor_load_env_file "$CONFIG_ENV"
 if [[ -z "${DJANGO_SUPERUSER_PASSWORD:-}" || "${DJANGO_SUPERUSER_PASSWORD}" == "admin123" ]]; then
   die "DJANGO_SUPERUSER_PASSWORD must be set in $CONFIG_ENV and must not be the published default"
 fi
+# shellcheck source=/dev/null
+source "$SCRIPT_DIR/scripts/require_prod_http_settings.sh"
+pastor_require_prod_http_settings "$(pastor_git_channel "$WS")" \
+  || die "production HTTP settings in $CONFIG_ENV are not safe to serve"
 ensure_qdrant_binary || warn "Qdrant binary missing — collections will not load until it is restored"
 # shellcheck disable=SC1091
 source "$SCRIPT_DIR/gpu_runtime.sh"
@@ -493,15 +497,16 @@ screen -dmS django bash -c "
   export RUNPOD_VLLM_ENDPOINT_ID='${RUNPOD_VLLM_ENDPOINT_ID:-}' &&
   export VLLM_MODE='${VLLM_MODE:-}' &&
   export CPU_ONLY='${CPU_ONLY:-}' &&
-  export DJANGO_DEBUG='${DJANGO_DEBUG:-true}' &&
+  export DJANGO_DEBUG='${DJANGO_DEBUG:-false}' &&
   export DJANGO_SECRET_KEY='${DJANGO_SECRET_KEY}' &&
-  export DJANGO_ALLOWED_HOSTS='${DJANGO_ALLOWED_HOSTS:-*}' &&
+  export DJANGO_ALLOWED_HOSTS='${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1}' &&
   export DJANGO_CSRF_TRUSTED_ORIGINS='${DJANGO_CSRF_TRUSTED_ORIGINS:-}' &&
-  export DJANGO_CORS_ALLOW_ALL_ORIGINS='${DJANGO_CORS_ALLOW_ALL_ORIGINS:-true}' &&
-  export DJANGO_SECURE_SSL_REDIRECT=false &&
-  export DJANGO_SESSION_COOKIE_SECURE=false &&
-  export DJANGO_CSRF_COOKIE_SECURE=false &&
-  export DJANGO_SECURE_HSTS_SECONDS=0 &&
+  export DJANGO_CORS_ALLOW_ALL_ORIGINS='${DJANGO_CORS_ALLOW_ALL_ORIGINS:-false}' &&
+  export DJANGO_CORS_ALLOWED_ORIGINS='${DJANGO_CORS_ALLOWED_ORIGINS:-}' &&
+  export DJANGO_SECURE_SSL_REDIRECT='${DJANGO_SECURE_SSL_REDIRECT:-false}' &&
+  export DJANGO_SESSION_COOKIE_SECURE='${DJANGO_SESSION_COOKIE_SECURE:-false}' &&
+  export DJANGO_CSRF_COOKIE_SECURE='${DJANGO_CSRF_COOKIE_SECURE:-false}' &&
+  export DJANGO_SECURE_HSTS_SECONDS='${DJANGO_SECURE_HSTS_SECONDS:-0}' &&
   export POSTGRES_DB='${POSTGRES_DB}' &&
   export POSTGRES_USER='${POSTGRES_USER}' &&
   export POSTGRES_PASSWORD='${POSTGRES_PASSWORD}' &&
