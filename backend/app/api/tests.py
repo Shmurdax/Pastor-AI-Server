@@ -1257,6 +1257,7 @@ class SubscriptionConsentCopyTests(TestCase):
     STRIPE_PRICE_MONTHLY="price_month",
     STRIPE_PRICE_YEARLY="",
     PUBLIC_APP_URL="https://example.test",
+    CORS_ALLOWED_ORIGINS=["https://dev.thenordins.org"],
 )
 class CreateCheckoutSessionConsentTests(TestCase):
     def setUp(self):
@@ -1334,6 +1335,24 @@ class CreateCheckoutSessionConsentTests(TestCase):
         self.assertTrue(kwargs["return_url"].startswith("https://dev.thenordins.org/"))
         message = kwargs["custom_text"]["terms_of_service_acceptance"]["message"]
         self.assertIn("https://dev.thenordins.org/subscription-terms/", message)
+
+    def test_checkout_return_url_rejects_an_unknown_origin(self):
+        session = {"id": "cs_evil", "client_secret": "cs_secret"}
+        with patch(
+            "api.billing_views.stripe.checkout.Session.create",
+            return_value=session,
+        ) as create:
+            self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.token}")
+            res = self.client.post(
+                "/api/billing/create-checkout-session/",
+                {"billing_period": "monthly"},
+                format="json",
+                HTTP_ORIGIN="https://evil.example",
+            )
+        self.assertEqual(res.status_code, 200, res.data)
+        kwargs = create.call_args.kwargs
+        self.assertTrue(kwargs["return_url"].startswith("https://example.test/"))
+        self.assertNotIn("evil.example", kwargs["return_url"])
 
     def test_missing_tos_url_falls_back_to_submit_text(self):
         import stripe
@@ -1919,6 +1938,7 @@ class GmailApiTests(TestCase):
     STRIPE_SECRET_KEY="sk_test_payment_method",
     STRIPE_PUBLISHABLE_KEY="pk_test_payment_method",
     PUBLIC_APP_URL="https://example.test",
+    CORS_ALLOWED_ORIGINS=["https://dev.thenordins.org"],
 )
 class PaymentMethodUpdateTests(TestCase):
     def setUp(self):

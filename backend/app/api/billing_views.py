@@ -245,30 +245,65 @@ def _stripe_error_response(exc) -> Response:
     return Response({"detail": str(detail)}, status=code)
 
 
+def _normalize_origin(raw: str) -> str:
+    parsed = urlparse((raw or "").strip())
+    if parsed.scheme in {"http", "https"} and parsed.netloc:
+        return f"{parsed.scheme}://{parsed.netloc}"
+    return ""
+
+
+def _allowed_return_origins() -> set[str]:
+    """Public site origins that may receive a Stripe Checkout return."""
+    allowed: set[str] = set()
+    configured = _normalize_origin(getattr(settings, "PUBLIC_APP_URL", "") or "")
+    if configured:
+        allowed.add(configured)
+    for origin in getattr(settings, "CORS_ALLOWED_ORIGINS", []) or []:
+        normalized = _normalize_origin(str(origin))
+        if normalized:
+            allowed.add(normalized)
+    for origin in getattr(settings, "CSRF_TRUSTED_ORIGINS", []) or []:
+        # CSRF entries may be wildcards such as https://*.example.com.
+        if "*" in str(origin):
+            continue
+        normalized = _normalize_origin(str(origin))
+        if normalized:
+            allowed.add(normalized)
+    for host in getattr(settings, "ALLOWED_HOSTS", []) or []:
+        host = str(host).strip()
+        if not host or host == "*" or host.startswith("."):
+            continue
+        allowed.add(f"https://{host}")
+        allowed.add(f"http://{host}")
+    return allowed
+
+
 def _origin_from_request(request) -> str:
-    """Scheme+host the member is actually browsing, if the browser sent one."""
+    """Scheme+host the member is actually browsing, if that origin is allowed."""
+    allowed = _allowed_return_origins()
     candidates = [
         (request.headers.get("Origin") or "").strip(),
         (request.headers.get("Referer") or "").strip(),
     ]
     for raw in candidates:
-        if not raw:
-            continue
-        parsed = urlparse(raw)
-        if parsed.scheme in {"http", "https"} and parsed.netloc:
-            return f"{parsed.scheme}://{parsed.netloc}"
+        origin = _normalize_origin(raw)
+        if origin and origin in allowed:
+            return origin
     return ""
 
 
 def _public_app_url(request) -> str:
-    """Checkout return URL: current browser origin, then PUBLIC_APP_URL."""
+    """Checkout return URL: allowed browser origin, then PUBLIC_APP_URL."""
     origin = _origin_from_request(request)
     if origin:
         return origin
     configured = (getattr(settings, "PUBLIC_APP_URL", "") or "").rstrip("/")
     if configured:
         return configured
-    return request.build_absolute_uri("/").rstrip("/")
+    fallback = request.build_absolute_uri("/").rstrip("/")
+    if _normalize_origin(fallback) in _allowed_return_origins():
+        return fallback
+    return configured or fallback
 
 
 def _period_end_from_now(period: str) -> datetime:

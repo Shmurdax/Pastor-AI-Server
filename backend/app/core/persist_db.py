@@ -71,7 +71,7 @@ def dump_persistent_postgres() -> bool:
             )
             return False
         shutil.copyfile(tmp, dest)
-        dest.chmod(0o644)
+        dest.chmod(0o600)
         return True
     except Exception:
         logger.warning("Postgres persist dump failed", exc_info=True)

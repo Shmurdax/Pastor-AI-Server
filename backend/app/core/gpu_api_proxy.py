@@ -130,7 +130,7 @@ def serve(host: str, port: int, upstream: str, api_key: str) -> None:
 
 
 def main() -> None:
-    host = os.environ.get("GPU_API_PROXY_HOST", "0.0.0.0")
+    host = os.environ.get("GPU_API_PROXY_HOST", "127.0.0.1")
     port = int(os.environ.get("GPU_API_PROXY_PORT", "8013"))
     upstream = os.environ.get("VLLM_UPSTREAM", "http://127.0.0.1:8010")
     serve(host, port, upstream, proxy_api_key())
