@@ -2,8 +2,9 @@
 
 Every question uses the same path. A cited verse is also searched by its
 New King James wording. Passages under the cosine floor are dropped, then the
-cross-encoder drops any that do not answer the question. There is no second
-draft route.
+cross-encoder drops any that do not answer the question. A shared rewrite may
+run when the draft is a note dump or too thin for the question. It is not a
+separate route for one kind of question.
 """
 
 from __future__ import annotations
@@ -658,12 +659,14 @@ def _passage_context(query: str, passages: list[dict]) -> str:
         text = _plain_marks(_without_illustration(passage.get("text") or "", query))
         if not text:
             continue
-        blocks.append(f"[{index}] {passage['title']}\n{_truncate_for_prompt(text, query)}")
+        blocks.append(
+            f"[{index}] Sermon: {passage['title']}\n{_truncate_for_prompt(text, query)}"
+        )
     return "\n\n".join(blocks)
 
 
 _POINTS_BACK = re.compile(
-    r"\b(?:that|those|this|these|same|again|already|conversation|covered|left out)\b",
+    r"\b(?:that|those|this|these|same|again|already|conversation|covered|left out|asked|repeat)\b",
     re.IGNORECASE,
 )
 _FOLLOWUP_WORDS = {
@@ -771,13 +774,31 @@ def pastoral_messages(
         "The New King James text, when present, is Scripture. Quote it as the verse, "
         "not as a sermon note.\n"
         "Pick the excerpt whose wording is closest to the question's subject. "
-        "Quote or closely paraphrase that teaching and name the title.\n"
+        "Explain what that teaching means in plain language and name the title. "
+        "Reference the Scripture the notes cite, and add the Nordin commentary "
+        "when the excerpts give it. Make the answer understandable in your own words. "
+        "Use a brief quotation or a Bible reference. Do not paste a full Bible "
+        "passage, a sermon outline, a TEXT header, or the raw notes unless the "
+        "question asks for the passage or the notes. "
+        "Never answer with a text dump from the search.\n"
+        "If the question asks for one sentence or another short answer, give only "
+        "that short answer. Do not add a conclusion or a follow-up question to a short answer.\n"
+        "Each excerpt is labeled with its sermon title. Credit a sermon title "
+        "only with teaching that is in that excerpt. Do not move a line from one "
+        "sermon into another sermon's title.\n"
+        "Pastor Don's teaching is only what the excerpts say. You may add a true "
+        "detail that does not contradict the notes, but write that detail in your "
+        "own voice. Do not say Pastor Don, the notes, or a sermon taught it.\n"
         "Answer from the spiritual teaching. Leave out a contemporary illustration "
         "or object lesson when the excerpts also state that teaching.\n"
         "Stay inside those words. Do not turn a general method into steps for a "
         "subject the excerpt does not name. Do not add a policy or a list of steps "
         "the excerpt does not state.\n"
-        "A second excerpt may be used only when it speaks to the same point.\n"
+        "A second excerpt may be used only when it speaks to the same point. "
+        "Name that second sermon in the same sentence. Do not fold its lines into "
+        "the first sermon's story, even when you do not name the source. "
+        "If you add a true detail that is not in the excerpts, begin that sentence "
+        "with In my own words.\n"
         "If the closest line uses the question's word as a figure of speech, "
         "include the sentences around it and say what that figure stands for. "
         "Do not answer with that line alone.\n"
@@ -787,16 +808,22 @@ def pastoral_messages(
         "mention, address, or support an answer. Do not refuse. "
         "Do not write that the notes do not use a word.\n"
         "Do not invent a citation.\n"
-        "Write a full answer in your own arrangement. Stay warm. "
-        "Use several short paragraphs with a blank line between them. "
-        "Do not stop after one sentence, one verse, or a one-line definition. "
-        "When the excerpts continue, use those later points too. "
+        "Answer the question directly in short paragraphs of plain language. "
+        "Stay warm. Use a blank line between paragraphs. "
+        "Unless the question asks for a short answer, do not stop after one sentence, "
+        "one verse, or a one-line definition. "
+        "Do not add filler before the answer. "
+        "When the excerpts continue, use those later points too, in your own words. "
         "When the excerpts contain more than one point, put a short bold heading "
         "on its own line, then a blank line, then the paragraph for that point. "
         "Put each bullet on its own line starting with a hyphen, and use bullets when there is more than one line. "
+        "Keep each bullet to one short sentence. "
         "Do not use a hash mark. Do not put a heading or a bullet in the middle of a sentence. "
         "You choose the order, the headings, and the wording. "
-        "Do not add a heading, a bullet, or a point the excerpts do not support."
+        "Do not add a heading, a bullet, or a point the excerpts do not support. "
+        "Unless the question asks for a short answer, finish the answer. "
+        "End with a brief conclusion, or with one relevant follow-up question when that helps. "
+        "Do not stop in the middle of the explanation."
     )
     return [
         {
@@ -1175,7 +1202,7 @@ def _from_notes(query: str, passages: list[dict]) -> str:
         if not excerpt:
             continue
         title = (item.get("title") or "the notes").strip()
-        return f'In "{title}," the notes say: {excerpt}'
+        return f"{title} teaches this: {excerpt}"
     return ""
 
 
@@ -1374,6 +1401,8 @@ def shape_reply(text: str) -> str:
     lines = []
     for line in raw.splitlines():
         piece = " ".join(line.split())
+        if piece in {"-", "-:"}:
+            continue
         if piece:
             lines.append(piece)
         elif lines and lines[-1] != "":
@@ -1417,7 +1446,13 @@ def _teaching_window(text: str, terms: list[str]) -> str:
     sentences = [
         sentence
         for sentence in split_sentences(text)
-        if sentence and not _DECK_LINE_RE.search(sentence) and len(sentence) >= 12
+        if sentence
+        and not _DECK_LINE_RE.search(sentence)
+        and len(sentence) >= 12
+        and not re.match(r"(?i)^(intro|text)\b", sentence.strip())
+        and "TEXT:" not in sentence
+        and "INTRO:" not in sentence
+        and _reply_words(sentence) <= 45
     ]
     if not sentences:
         return ""
@@ -1427,9 +1462,9 @@ def _teaching_window(text: str, terms: list[str]) -> str:
         if any(_has_term(sentence, term) for term in anchors):
             start = max(0, index - 1)
             break
-    window = " ".join(sentences[start : start + 10]).strip()
-    if len(window) > 1800:
-        window = window[:1800].rsplit(" ", 1)[0].rstrip(" ,;:-")
+    window = " ".join(sentences[start : start + 4]).strip()
+    if len(window) > 500:
+        window = window[:500].rsplit(" ", 1)[0].rstrip(" ,;:-")
     return window
 
 
@@ -1437,18 +1472,26 @@ def _developed_teaching(query: str, passages: list[dict]) -> str:
     """The closest notes at length, for a reply that would otherwise be one line."""
     terms = _distinctive_terms(query)
     ranked = sorted(passages, key=lambda item: _passage_rank(item, terms), reverse=True)
+    best_hits = max((_subject_hits(item.get("text") or "", query) for item in passages), default=0)
     chunks = []
     words = 0
     for item in ranked:
+        title = (item.get("title") or "").strip()
+        if (
+            best_hits
+            and not _query_names_title(query, title)
+            and _subject_hits(item.get("text") or "", query) < best_hits
+        ):
+            continue
         raw = _plain_marks(_without_illustration(item.get("text") or "", query))
         usable = " ".join(_DECK_LINE_RE.sub(" ", _usable_text(raw, terms)).split()).strip()
         window = _teaching_window(usable, terms)
         if _reply_words(window) < 8:
             continue
         title = (item.get("title") or "the notes").strip()
-        chunks.append(f'In "{title}," the notes say: {window}')
+        chunks.append(f"{title} teaches this: {window}")
         words += _reply_words(window)
-        if words >= 160 or len(chunks) == 3:
+        if words >= 80 or len(chunks) == 2:
             break
     return "\n\n".join(chunks)
 
@@ -1469,22 +1512,519 @@ def _subject_missing(query: str, passages: list[dict]) -> list[str]:
     return []
 
 
-def answer_from_passages(draft: str, query: str, passages: list[dict]) -> str:
-    """Keep a developed reply that stays inside the notes.
+_TITLE_QUOTE_RE = re.compile(r'["“]([^"”]{3,90})["”]')
+_OWN_VOICE_RE = re.compile(
+    r"(?i)\b(?:pastor don|the notes|the teaching|the sermon|according to)\b"
+)
+_CLAIM_STOP = {
+    "about",
+    "according",
+    "after",
+    "again",
+    "also",
+    "because",
+    "been",
+    "before",
+    "being",
+    "believer",
+    "christian",
+    "does",
+    "from",
+    "have",
+    "into",
+    "notes",
+    "pastor",
+    "sermon",
+    "should",
+    "teaching",
+    "that",
+    "their",
+    "them",
+    "then",
+    "there",
+    "these",
+    "they",
+    "this",
+    "those",
+    "through",
+    "when",
+    "where",
+    "which",
+    "while",
+    "with",
+    "would",
+}
 
-    A short subject window is not a substitute for that reply. When the draft
-    is only a sentence, the closest note is opened out around the subject.
+
+def _norm_title(title: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", (title or "").lower()).strip()
+
+
+def _title_blobs(passages: list[dict]) -> dict[str, str]:
+    blobs: dict[str, str] = {}
+    for item in passages:
+        title = (item.get("title") or "").strip()
+        text = (item.get("text") or "").strip()
+        if not title or not text:
+            continue
+        blobs[title] = f"{blobs.get(title, '')}\n{text}".strip()
+    return blobs
+
+
+def _match_retrieved_title(cited: str, titles: Iterable[str]) -> str:
+    cited_n = _norm_title(cited)
+    if not cited_n:
+        return ""
+    for title in titles:
+        title_n = _norm_title(title)
+        if not title_n:
+            continue
+        if cited_n == title_n or cited_n in title_n:
+            return title
+        # A Bible quotation can contain a sermon word. It is the title only
+        # when the quotation is essentially that title.
+        if title_n in cited_n and len(cited_n) <= len(title_n) + 12:
+            return title
+    return ""
+
+
+def _fold_marks(text: str) -> str:
+    return (text or "").replace("’", "'").replace("‘", "'").replace("`", "'")
+
+
+def _term_in(term: str, blob: str) -> bool:
+    """Match a claim word even when the notes omit the possessive apostrophe."""
+    if term in blob:
+        return True
+    bare = term.replace("'", "")
+    return bare != term and bare in blob
+
+
+def _claim_terms(sentence: str, cited_title: str = "") -> list[str]:
+    text = _fold_marks(sentence)
+    if cited_title:
+        text = re.sub(re.escape(_fold_marks(cited_title)), " ", text, flags=re.I)
+    words: list[str] = []
+    for word in re.findall(r"[A-Za-z']{4,}", text.lower()):
+        if word in _CLAIM_STOP or word in words:
+            continue
+        words.append(word)
+    return words
+
+
+def _support_ratio(sentence: str, blob: str, cited_title: str = "") -> float:
+    terms = _claim_terms(sentence, cited_title)
+    if len(terms) < 3:
+        return 1.0
+    lowered = _fold_marks(blob).lower()
+    hits = sum(1 for term in terms if _term_in(term, lowered))
+    return hits / len(terms)
+
+
+def _cited_titles(sentence: str, blobs: dict[str, str]) -> list[str]:
+    """A sermon is cited only when the reply names it as the source."""
+    found: list[str] = []
+    text = sentence or ""
+    for match in _TITLE_QUOTE_RE.findall(text):
+        title = _match_retrieved_title(match, blobs)
+        if title and title not in found:
+            found.append(title)
+    text_n = _norm_title(text)
+    names_a_source = bool(re.search(r"(?i)\b(?:sermon|notes|teaching|according to)\b", text))
+    for title in blobs:
+        title_n = _norm_title(title)
+        if not title_n or title in found:
+            continue
+        pattern = (
+            rf'(?i)\b(?:in|from|according to(?: the teaching in)?)\s+"?{re.escape(title)}"?'
+        )
+        if re.search(pattern, text) or (names_a_source and title_n in text_n):
+            found.append(title)
+    return found
+
+
+def _best_title(sentence: str, blobs: dict[str, str], cited: str = "") -> tuple[str, float]:
+    best = ""
+    best_score = 0.0
+    for title, blob in blobs.items():
+        score = _support_ratio(sentence, blob, cited)
+        if score > best_score:
+            best, best_score = title, score
+    return best, best_score
+
+
+def _subject_hits(blob: str, query: str) -> int:
+    lowered = (blob or "").lower()
+    return sum(lowered.count(term) for term in _distinctive_terms(query))
+
+
+def _replace_title(sentence: str, old: str, new: str) -> str:
+    """Retitle a citation without rewriting the same words inside the story."""
+    if not old or not new or old == new:
+        return sentence
+    updated = re.sub(
+        rf'(["“]){re.escape(old)}(["”])',
+        rf"\1{new}\2",
+        sentence,
+        flags=re.I,
+    )
+    updated = re.sub(
+        rf'(?i)\b((?:in|from|according to(?: the teaching in)?)\s+"?){re.escape(old)}("?)',
+        rf"\1{new}\2",
+        updated,
+    )
+    return updated
+
+
+_SEPARATED_VOICE_RE = re.compile(
+    r"(?i)\b(?:in my own words|additional context|not from (?:that|this|the requested) sermon)\b"
+)
+
+
+def _query_names_title(query: str, title: str) -> bool:
+    title_n = _norm_title(title)
+    return bool(title_n) and title_n in _norm_title(query)
+
+
+def _primary_title(blobs: dict[str, str], query: str) -> str:
+    """The sermon that teaches the question, not a neighbor that only names it."""
+    terms = _distinctive_terms(query)
+
+    def score(title: str) -> tuple[int, int]:
+        blob = blobs[title].lower()
+        weighted = 0
+        for index, term in enumerate(terms):
+            weighted += blob.count(term) * (len(terms) - index) * 10
+        title_n = _norm_title(title)
+        if _query_names_title(query, title) or any(term in title_n for term in terms):
+            weighted += 100
+        return weighted, len(blobs[title])
+
+    return max(blobs, key=score)
+
+
+def _neighbor_only_hits(sentence: str, primary: str, blobs: dict[str, str]) -> tuple[str, int]:
+    """Count claim words that a neighbor sermon has and the requested sermon does not."""
+    terms = _claim_terms(sentence)
+    primary_blob = _fold_marks(blobs.get(primary) or "").lower()
+    best = ""
+    best_hits = 0
+    for title, blob in blobs.items():
+        if title == primary:
+            continue
+        lowered = _fold_marks(blob).lower()
+        only = [
+            term
+            for term in terms
+            if _term_in(term, lowered) and not _term_in(term, primary_blob)
+        ]
+        hits = len(only)
+        if hits > best_hits or (
+            hits == best_hits and any(len(term) >= 6 for term in only)
+        ):
+            best, best_hits = title, hits
+    return best, best_hits
+
+
+def _possessive_neighbor_term(term: str) -> bool:
+    bare = term.replace("'", "")
+    return bare in {"mothers", "fathers"} or term.endswith("'s")
+
+
+def _neighbor_claim(sentence: str, primary: str, blobs: dict[str, str], query: str) -> bool:
+    """Drop a neighbor's distinctive claim, not a paraphrase that shares ordinary words."""
+    title, hits = _neighbor_only_hits(sentence, primary, blobs)
+    if not title or _query_names_title(query, title) or hits < 1:
+        return False
+    primary_blob = _fold_marks(blobs.get(primary) or "").lower()
+    neighbor_blob = _fold_marks(blobs.get(title) or "").lower()
+    only = [
+        term
+        for term in _claim_terms(sentence)
+        if _term_in(term, neighbor_blob) and not _term_in(term, primary_blob)
+    ]
+    if any(_possessive_neighbor_term(term) for term in only):
+        return True
+    if _support_ratio(sentence, blobs.get(primary) or "") >= 0.45:
+        return False
+    if hits >= 2:
+        return True
+    # One ordinary shared word, such as experience, is not a neighbor claim.
+    return False
+
+
+def _isolate_headings(text: str) -> str:
+    """Put a bold heading on its own line so an emptied section can be removed."""
+
+    def replace(match: re.Match) -> str:
+        inner = match.group(1).strip()
+        words = inner.split()
+        if "." in inner or not 1 <= len(words) <= 8:
+            return match.group(0)
+        return f"\n\n**{inner}**\n\n"
+
+    return re.sub(r"\*\*([^*\n]{1,90})\*\*", replace, text or "")
+
+
+def _drop_empty_headings(lines: list[str]) -> list[str]:
+    cleaned: list[str] = []
+    for index, line in enumerate(lines):
+        heading = line.startswith("**") and line.endswith("**")
+        if heading:
+            following = next((item for item in lines[index + 1 :] if item.strip()), "")
+            if not following or (following.startswith("**") and following.endswith("**")):
+                continue
+        cleaned.append(line)
+    return cleaned
+
+
+def _drop_folded_empty_heading(shaped: str, verified: str) -> str:
+    """Remove a heading that shaping turned into a bullet after its content was filtered."""
+    verified_lines = [line.strip() for line in (verified or "").splitlines() if line.strip()]
+    if not verified_lines:
+        return shaped
+    last = verified_lines[-1]
+    if not (last.startswith("**") and last.endswith("**")):
+        return shaped
+    title = last.strip("*").strip()
+    shaped_lines = (shaped or "").splitlines()
+    while shaped_lines and not shaped_lines[-1].strip():
+        shaped_lines.pop()
+    if not shaped_lines:
+        return shaped
+    tail = shaped_lines[-1].strip()
+    if tail in {title, f"- {title}", f"**{title}**"}:
+        shaped_lines.pop()
+    return "\n".join(shaped_lines).strip()
+
+
+def verify_attributed_claims(answer: str, query: str, passages: list[dict]) -> str:
+    """Keep a citation only when the named sermon actually says it.
+
+    A line credited to the wrong retrieved sermon is moved to the sermon that
+    contains it. A neighbor sermon's lines are dropped when they are folded
+    into the requested story without naming that sermon. Extra explanation
+    stays only when it is clearly separated from Pastor Don's teaching.
+    """
+    blobs = _title_blobs(passages)
+    if not blobs or not (answer or "").strip():
+        return answer or ""
+    answer = _isolate_headings(answer)
+    primary = _primary_title(blobs, query)
+    primary_hits = _subject_hits(blobs[primary], query)
+    kept_lines: list[str] = []
+    section_neighbor = ""
+    for line in (answer or "").splitlines():
+        stripped = line.strip()
+        if not stripped:
+            if kept_lines and kept_lines[-1] != "":
+                kept_lines.append("")
+            continue
+        if stripped.startswith("**") and stripped.endswith("**"):
+            section_neighbor = ""
+        sentences = re.split(r"(?<=[.!?])\s+", stripped)
+        kept_sentences: list[str] = []
+        for sentence in sentences:
+            piece = sentence.strip()
+            if not piece:
+                continue
+            cited = _cited_titles(piece, blobs)
+            drop = False
+            for title in cited:
+                cited_score = _support_ratio(piece, blobs[title], title)
+                best, best_score = _best_title(piece, blobs, title)
+                title_hits = _subject_hits(blobs[title], query)
+                query_names_title = _query_names_title(query, title)
+                primary_support = _support_ratio(piece, blobs[primary], title)
+                neighbor_title, neighbor_hits = _neighbor_only_hits(piece, primary, blobs)
+                asks_for_these_notes = bool(re.search(r"\bnotes\b", query or "", re.IGNORECASE))
+                if (
+                    title != primary
+                    and not query_names_title
+                    and primary_hits >= 1
+                    and (
+                        neighbor_hits >= 1
+                        or asks_for_these_notes
+                        or (
+                            title_hits <= primary_hits
+                            and primary_support < 0.34
+                        )
+                    )
+                ):
+                    section_neighbor = title
+                    drop = True
+                    break
+                if cited_score < 0.34 and best and best != title and best_score >= 0.45:
+                    piece = _replace_title(piece, title, best)
+                    cited_score = best_score
+                elif cited_score < 0.28 and best_score < 0.34 and _OWN_VOICE_RE.search(piece):
+                    drop = True
+                    break
+                elif (
+                    title != primary
+                    and neighbor_title
+                    and neighbor_hits >= 2
+                    and not _query_names_title(query, neighbor_title)
+                ):
+                    section_neighbor = neighbor_title
+                    drop = True
+                    break
+            if drop:
+                continue
+            separated = bool(_SEPARATED_VOICE_RE.search(piece))
+            neighbor_title, neighbor_hits = _neighbor_only_hits(piece, primary, blobs)
+            if _neighbor_claim(piece, primary, blobs, query):
+                section_neighbor = neighbor_title or section_neighbor
+                continue
+            if section_neighbor and not _query_names_title(query, section_neighbor):
+                primary_support = _support_ratio(piece, blobs[primary])
+                # Drop only a continued neighbor claim. A later sentence that
+                # returns to the requested sermon, or closes the answer, stays.
+                if _neighbor_claim(piece, primary, blobs, query) or (
+                    neighbor_hits >= 1 and primary_support < 0.45
+                ):
+                    continue
+                section_neighbor = ""
+            if not cited:
+                primary_support = _support_ratio(piece, blobs[primary])
+                best, best_score = _best_title(piece, blobs)
+                folded_neighbor = (
+                    not separated
+                    and best
+                    and best != primary
+                    and not _query_names_title(query, best)
+                    and best_score >= 0.45
+                    and primary_support < 0.34
+                    and len(_claim_terms(piece)) >= 4
+                )
+                unmarked_claim = (
+                    not separated
+                    and primary_support < 0.28
+                    and best_score < 0.34
+                    and len(_claim_terms(piece)) >= 4
+                )
+                if folded_neighbor or unmarked_claim:
+                    continue
+                if _OWN_VOICE_RE.search(piece) and best_score < 0.40 and len(_claim_terms(piece)) >= 4:
+                    continue
+            kept_sentences.append(piece)
+        if kept_sentences:
+            kept_lines.append(" ".join(kept_sentences))
+    verified = "\n".join(_drop_empty_headings(kept_lines)).strip()
+    return verified or answer
+
+
+def _answers_in_plain_language(text: str) -> bool:
+    """A grounded reply that already explains the point stays as the answer."""
+    sentences = [piece for piece in re.split(r"(?<=[.!?])\s+", (text or "").strip()) if piece.strip()]
+    return _reply_words(text) >= 40 and len(sentences) >= 2
+
+
+def _asks_for_short_answer(query: str) -> bool:
+    """A follow-up that asks for one sentence should stay that short."""
+    return bool(
+        re.search(
+            r"\b(?:one|1) short sentence\b|\bin one sentence\b|\bone sentence\b|\bbriefly\b",
+            query or "",
+            re.IGNORECASE,
+        )
+    )
+
+
+def _note_dump(text: str) -> bool:
+    """Raw search text, a TEXT header, or a pasted note block."""
+    raw = text or ""
+    if re.search(r'(?i)\bthe notes say:', raw):
+        return True
+    if re.search(r"(?i)\b(?:intro|text)\s*:", raw):
+        return True
+    return False
+
+
+def _strip_note_dump(text: str) -> str:
+    """Remove a pasted note block and keep the plain sentences around it."""
+    kept = []
+    for block in re.split(r"\n\s*\n", text or ""):
+        piece = block.strip()
+        if not piece or _note_dump(piece):
+            continue
+        kept.append(piece)
+    return "\n\n".join(kept).strip()
+
+
+def _needs_plain_rewrite(answer: str, query: str) -> bool:
+    """Rewrite a dump, or a thin answer when the question did not ask for one."""
+    if not (answer or "").strip() or _note_dump(answer):
+        return True
+    if _asks_for_short_answer(query):
+        return False
+    return not _answers_in_plain_language(answer)
+
+
+def rewrite_plain_answer(
+    query: str,
+    draft: str,
+    passages: list[dict],
+    history: str = "",
+    scripture: str = "",
+) -> str:
+    """One shared rewrite: explain the notes, and do not paste them."""
+    context = _passage_context(query, passages) or "(no sermon excerpts found)"
+    prior = f"Earlier in this chat:\n{history}\n\n" if history else ""
+    scripture_block = f"New King James text:\n{scripture}\n\n" if scripture else ""
+    length = (
+        "The question asks for a short answer. Give only that short answer."
+        if _asks_for_short_answer(query)
+        else "Explain the point in short paragraphs of plain language."
+    )
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                "You rewrite a draft answer for Nordin's AI. "
+                "Reference the Scripture the notes cite, and add the Nordin commentary "
+                "when the excerpts give it. Explain it understandably in your own words. "
+                "Credit Pastor Don only with what the excerpts say. "
+                "A true detail that does not contradict the sermons may stay, in your own voice. "
+                "Do not paste a sermon outline, a TEXT header, a full Bible passage, "
+                "or the raw notes. Never return a text dump from the search. "
+                "Use short paragraphs and short bullets. Do not add filler. "
+                "Unless the question asks for a short answer, finish with a brief conclusion "
+                "or one relevant follow-up question. Do not stop in the middle of the explanation. "
+                f"{length}"
+            ),
+        },
+        {
+            "role": "user",
+            "content": (
+                f"{prior}{scripture_block}Sermon excerpts:\n{context}\n\n"
+                f"Question: {query}\n\nDraft answer:\n{draft}"
+            ),
+        },
+    ]
+    return "".join(stream_message_tokens(messages, max_tokens=1400, temperature=0.2)).strip()
+
+
+def answer_from_passages(draft: str, query: str, passages: list[dict]) -> str:
+    """Keep a reply that explains the notes.
+
+    A developed explanation stays. A short answer stays short when the question
+    asked for one. Raw sermon notes are not pasted after the reply. When the
+    draft cannot be shown, the closest teaching is added in plain sentences,
+    without a TEXT header or a pasted note block.
     """
     quote = _from_notes(query, passages)
     source = "\n".join(str(item.get("text") or "") for item in passages)
     missing = _subject_missing(query, passages)
-    cleaned = _MISSING_WORD_RE.sub(
-        "",
-        _without_invented_sentences(
-            _without_illustration(_without_refusal_sentences(draft), query),
-            source,
-        ),
-    ).strip()
+    cleaned = _strip_note_dump(
+        _MISSING_WORD_RE.sub(
+            "",
+            _without_invented_sentences(
+                _without_illustration(_without_refusal_sentences(draft), query),
+                source,
+            ),
+        ).strip()
+    )
     teaching = _developed_teaching(query, passages) or quote
     if not passages:
         return shape_reply(cleaned or draft or "")
@@ -1493,11 +2033,12 @@ def answer_from_passages(draft: str, query: str, passages: list[dict]) -> str:
         or _overlaps_passage(cleaned, passages)
         or _restates_note(cleaned, passages)
     )
+    short = _asks_for_short_answer(query)
     if missing:
-        chosen = cleaned if grounded and _reply_words(cleaned) >= 80 else (teaching or cleaned)
-    elif grounded and _reply_words(cleaned) >= 140:
+        chosen = cleaned if grounded and (_answers_in_plain_language(cleaned) or short) else (teaching or cleaned)
+    elif grounded and (_answers_in_plain_language(cleaned) or short):
         chosen = cleaned
-    elif grounded and teaching and _reply_words(teaching) > _reply_words(cleaned) + 25:
+    elif grounded and teaching and _reply_words(cleaned) < 40 and not short:
         chosen = f"{cleaned}\n\n{teaching}".strip() if cleaned else teaching
     elif grounded:
         chosen = cleaned
@@ -1505,12 +2046,18 @@ def answer_from_passages(draft: str, query: str, passages: list[dict]) -> str:
         chosen = teaching or cleaned
     if (
         teaching
-        and _reply_words(chosen) < 80
-        and _reply_words(teaching) > _reply_words(chosen) + 20
+        and not short
+        and _reply_words(chosen) < 40
         and teaching not in chosen
     ):
         chosen = f"{chosen}\n\n{teaching}".strip() if chosen else teaching
-    return shape_reply(chosen)
+    chosen = _strip_note_dump(chosen) or chosen
+    verified = verify_attributed_claims(chosen, query, passages)
+    if _reply_words(verified) < 20 and teaching and teaching not in verified and not short:
+        verified = teaching if not verified else f"{verified}\n\n{teaching}".strip()
+        verified = verify_attributed_claims(verified, query, passages) or verified
+    verified = _strip_note_dump(verified) or verified
+    return _drop_folded_empty_heading(shape_reply(verified), verified)
 
 
 def stream_llm_tokens(
@@ -1518,11 +2065,24 @@ def stream_llm_tokens(
     passages: list[dict],
     history: str = "",
     scripture: str = "",
+    started: float | None = None,
 ) -> Iterator[str]:
     """Yield one reply grounded in the sermon excerpts."""
+    started = time.monotonic() if started is None else started
     messages = pastoral_messages(query, passages, history, scripture)
     answer = "".join(stream_message_tokens(messages, max_tokens=1400, temperature=0.2))
-    yield answer_from_passages(answer, query, passages)
+    shaped = answer_from_passages(answer, query, passages)
+    # A second GPU pass is allowed only while the whole reply can still finish
+    # under 15 seconds. The rewrite uses the same excerpts and the same reply.
+    if passages and _needs_plain_rewrite(shaped, query) and time.monotonic() - started < 11:
+        try:
+            rewritten = rewrite_plain_answer(query, shaped or answer, passages, history, scripture)
+        except Exception:
+            logger.exception("Plain rewrite failed")
+            rewritten = ""
+        if rewritten:
+            shaped = answer_from_passages(rewritten, query, passages)
+    yield shaped
 
 
 def stream_message_tokens(

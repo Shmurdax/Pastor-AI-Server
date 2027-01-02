@@ -6,6 +6,7 @@ import logging
 import os
 import queue
 import threading
+import time
 
 from django.db import close_old_connections
 from django.http import StreamingHttpResponse
@@ -148,10 +149,11 @@ def _complete_reply(query: str, session_id: str, user):
     prior_queries = [row.user_query for row in prior]
     history = history_block([(row.user_query, row.ai_response) for row in prior])
     looked_up = search_text(query, prior_queries)
+    started = time.monotonic()
     passages = retrieve_passages(looked_up)
     scripture = cited_text(looked_up)
     answer = fit_pastoral_length(
-        "".join(stream_llm_tokens(query, passages, history, scripture)).strip()
+        "".join(stream_llm_tokens(query, passages, history, scripture, started=started)).strip()
     )
     return passages, answer
 
@@ -222,13 +224,14 @@ def _stream_events(*, query: str, session_id: str, user):
         prior_queries = [row.user_query for row in prior]
         history = history_block([(row.user_query, row.ai_response) for row in prior])
         looked_up = search_text(query, prior_queries)
+        started = time.monotonic()
         yield sse_pack({"type": "status", "phase": "retrieving"})
         passages = yield from _call_with_keepalives(lambda: retrieve_passages(looked_up))
         scripture = cited_text(looked_up)
         yield sse_keepalive()
         parts = []
         for text in _token_stream_from(
-            lambda: stream_llm_tokens(query, passages, history, scripture)
+            lambda: stream_llm_tokens(query, passages, history, scripture, started=started)
         ):
             if text is None:
                 yield sse_keepalive()

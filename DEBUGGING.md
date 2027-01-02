@@ -21,6 +21,12 @@ Seen on Don. A thin pornography question came back as an altar-worker protocol: 
 
 Keep the closest real teaching. Do not add a policy or a list of steps the excerpt does not state. On Don, `answer_from_passages` replaces that kind of draft with the note.
 
+### A line from one sermon credited to another
+
+Seen on Don. First-fruit rules from *First Fruit* were credited to *Generous Living*. A Lazarus answer then folded *The Fear Not's of Christmas* into the Lazarus story.
+
+Credit a sermon title only with teaching that is in that excerpt. A Lazarus answer must not absorb a Christmas sermon's lines just because those sentences never name the source. When that filtering removes a section, remove its heading too. Do not leave the empty heading as a trailing bullet. Do not drop a Lazarus explanation just because a neighboring sermon also uses ordinary words such as death, people, or experience. Drop the neighbor's distinctive claim, such as "Father's side." If a true detail is not in the notes, separate it as the assistant's own words and do not attribute it to Pastor Don. Check attributed claims against the cited excerpts before the reply is shown, including the streamed reply.
+
 ### Fabricated teachings credited to Dr. Cottle
 
 Seen on Ron. Replies invented Greek terms, a chair analogy, and confrontation rules, then attributed them to Ron on subjects such as abortion and pornography.
@@ -73,9 +79,11 @@ Drop chunks under the rerank floor. Keep a chunk that uses the subject's own wor
 
 Seen on both. Don's saved reply was cut at 1,100 characters, so sermon notes stopped mid-list. Ron's first grounding filter required a verbatim overlap on every sentence, so answers shrank to a clause.
 
-Let the reply finish. Don's ceiling is 1,400 tokens and 6,500 characters, ending on a sentence only past that. Ron may explain in his assistant's own words. Attribute to Ron only what the notes say.
+Let the reply finish. Don's ceiling is 1,400 tokens and 6,500 characters, ending on a sentence only past that. A Lazarus draft ended with a sentence that named the Lazarus sermon, and verification dropped that close because the Christmas notes also mention the tomb. Keep a closing sentence that cites the requested sermon. After a neighbor citation is dropped, keep the later sentences that return to the requested teaching. Unless the question asks for a short answer, the reply should be able to end with a conclusion or a relevant follow-up question. Ron may explain in his assistant's own words. Attribute to Ron only what the notes say.
 
-A follow-up that says "that teaching" or "those notes" is searched with the subject that opened the chat. The previous sentence alone drops the subject, and the reply then answers a different sermon. A developed draft must stay. Do not replace it with the short window around one subject word. When the draft is only a sentence and the note continues, open the note out around that subject. Give the closest teaching without announcing that a word is missing. Headings sit on their own line, with a blank line and then the paragraph. A heading with no paragraph becomes a bullet. Hash marks, asterisks, box bullets, editor names, and page numbers from the sermon file do not appear in the reply. A chunk that starts in the middle of a word begins at the next full sentence.
+A reply must not paste raw sermon notes after a short answer. The serving follow-up "Repeat the two elements I asked about, in one short sentence" already answered in one sentence, and post-processing then appended `In "Finding a Place to Serve," the notes say:` plus the TEXT scripture block because the draft was under 40 words. Keep that short answer. Do not append the raw notes. Explain the notes in plain language, reference the Scripture, and add the Nordin commentary when it applies. A follow-up that says "I asked" is searched with the subject that opened the chat.
+
+A follow-up that says "that teaching" or "those notes" is searched with the subject that opened the chat. The previous sentence alone drops the subject, and the reply then answers a different sermon. A developed draft must stay. Do not replace it with the short window around one subject word. Do not paste the raw sermon notes after a reply that already explains the point. The serving answer and the Lazarus answer did that when the explanation was under 140 words. Explain the notes in plain language. Use a brief quotation or a Bible reference. Give a full passage or the original notes only when the question asks for them. When the draft is only a sentence and the note continues, add the closest teaching without the sermon outline, the introduction, or a full Bible passage. Give the closest teaching without announcing that a word is missing. Headings sit on their own line, with a blank line and then the paragraph. A heading with no paragraph becomes a bullet. Hash marks, asterisks, box bullets, editor names, and page numbers from the sermon file do not appear in the reply. A chunk that starts in the middle of a word begins at the next full sentence.
 
 ### Deck directions were quoted as the teaching
 

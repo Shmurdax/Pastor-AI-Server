@@ -1,0 +1,20 @@
+---
+description: Answers explain the notes in plain language and never dump search text
+alwaysApply: true
+---
+
+# Plain answers, not a search dump
+
+Answers must reference Scripture and add Nordin's commentary when it applies, then explain the point understandably in the AI's own words.
+
+Responses must never be a text dump from the search. Do not paste raw sermon notes, a sermon outline, a TEXT or INTRO header, or a full Bible passage unless the question asks for that passage or those notes.
+
+Keep short paragraphs and short bullet points. Do not add filler. Credit Pastor Don only with what he actually said. A true detail is allowed when it does not contradict the sermons, and it must not be credited to him.
+
+A follow-up that asks for a short answer, such as one sentence, stays that short.
+
+Unless the question asks for a short answer, let the model finish naturally. The answer should end with a brief conclusion or one relevant follow-up question when that fits. Do not add prompt rules, filters, stop sequences, or token limits that cut a finished answer before that close. Keep the readable wording and formatting. Do not dump raw search text, and do not credit Pastor Don with a line he did not say.
+
+Additional GPU passes are allowed on the shared chat path when they keep the answer from becoming a search dump, as long as the complete response stays under 15 seconds.
+
+Before changing the chat path or reporting a test, read `DEBUGGING.md`. If a reply repeats an issue listed there, fix that repeat and rerun the question before showing it.
