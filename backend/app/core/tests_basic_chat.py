@@ -59,7 +59,7 @@ class BasicChatAPITests(APITestCase):
             self.assertIn("faith", query.lower())
             return list(self.passages)
 
-        def fake_stream(query, passages, history="", scripture=""):
+        def fake_stream(query, passages, history="", scripture="", **kwargs):
             self.assertEqual(passages[0]["title"], "Faith That Moves")
             yield from tokens
 
@@ -314,6 +314,13 @@ class ReplyLengthTests(unittest.TestCase):
         )[0]["content"]
         self.assertIn("Explain what that teaching means in plain language", system)
         self.assertIn("Do not paste a full Bible passage", system)
+        self.assertIn("Never answer with a text dump from the search", system)
+        self.assertIn("Reference the Scripture the notes cite", system)
+        short = pastoral_messages(
+            "Repeat the two elements I asked about, in one short sentence.",
+            [{"title": "Finding a Place to Serve", "text": "Serving requires hands-on activity and commitment."}],
+        )[0]["content"]
+        self.assertIn("give only that short answer and stop", short)
 
     def test_a_one_sentence_draft_opens_the_rest_of_the_note(self):
         from core.basic_chat import answer_from_passages
@@ -333,7 +340,47 @@ class ReplyLengthTests(unittest.TestCase):
         answer = answer_from_passages(draft, "What does the Bible say about speaking in tongues?", passages)
         self.assertIn("Pentecost", answer)
         self.assertIn("edifies the believer", answer)
+        self.assertNotIn("the notes say", answer)
+        self.assertNotIn("TEXT:", answer)
         self.assertGreater(len(answer), len(draft) + 80)
+
+    def test_a_short_follow_up_is_not_expanded_with_the_raw_notes(self):
+        from core.basic_chat import answer_from_passages
+
+        passages = [{
+            "title": "Finding a Place to Serve",
+            "text": (
+                "FINDING A PLACE TO SERVE TEXT: I Peter 4:10-12 (CEV) "
+                "Each of you has been blessed with one of God's many wonderful gifts. "
+                "There are two non-negotiable elements to serving: Serving requires hands-on activity. "
+                "Serving requires commitment."
+            ),
+            "score": 0.8,
+        }]
+        draft = (
+            "The two non-negotiable elements of serving are hands-on activity and commitment, "
+            "as taught in the sermon Finding a Place to Serve."
+        )
+        answer = answer_from_passages(
+            draft,
+            "Repeat the two elements I asked about, in one short sentence.",
+            passages,
+        )
+        self.assertIn("hands-on activity", answer)
+        self.assertIn("commitment", answer)
+        self.assertNotIn("the notes say", answer)
+        self.assertNotIn("TEXT:", answer)
+        self.assertNotIn("I Peter 4:10-12", answer)
+        self.assertLess(len(answer), 280)
+
+    def test_a_follow_up_that_says_i_asked_keeps_the_opening_subject(self):
+        from core.basic_chat import search_text
+
+        looked = search_text(
+            "Repeat the two elements I asked about, in one short sentence.",
+            ["What two non-negotiable elements of serving does Finding a Place to Serve name?"],
+        )
+        self.assertIn("Finding a Place to Serve", looked)
 
     def test_inline_marks_become_a_heading_and_a_paragraph(self):
         from core.basic_chat import shape_reply

@@ -659,7 +659,7 @@ class SingleReplyAPITests(APITestCase):
         self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
 
     def test_empty_search_still_asks_the_model(self):
-        def fake_stream(query, passages, history="", scripture=""):
+        def fake_stream(query, passages, history="", scripture="", **kwargs):
             self.assertEqual(passages, [])
             self.assertIn("Matthew", query)
             yield "Blessed are the poor in spirit."
@@ -680,7 +680,7 @@ class SingleReplyAPITests(APITestCase):
         self.assertEqual(res.data["sources"], [])
 
     def test_a_cited_verse_still_calls_the_model_when_no_sermon_matches(self):
-        def fake_stream(query, passages, history="", scripture=""):
+        def fake_stream(query, passages, history="", scripture="", **kwargs):
             self.assertIn("For theirs is the kingdom of heaven.", scripture)
             self.assertEqual(passages, [])
             yield "Blessed are the poor in spirit."

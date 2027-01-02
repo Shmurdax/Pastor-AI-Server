@@ -2,8 +2,9 @@
 
 Every question uses the same path. A cited verse is also searched by its
 New King James wording. Passages under the cosine floor are dropped, then the
-cross-encoder drops any that do not answer the question. There is no second
-draft route.
+cross-encoder drops any that do not answer the question. A shared rewrite may
+run when the draft is a note dump or too thin for the question. It is not a
+separate route for one kind of question.
 """
 
 from __future__ import annotations
@@ -665,7 +666,7 @@ def _passage_context(query: str, passages: list[dict]) -> str:
 
 
 _POINTS_BACK = re.compile(
-    r"\b(?:that|those|this|these|same|again|already|conversation|covered|left out)\b",
+    r"\b(?:that|those|this|these|same|again|already|conversation|covered|left out|asked|repeat)\b",
     re.IGNORECASE,
 )
 _FOLLOWUP_WORDS = {
@@ -774,9 +775,14 @@ def pastoral_messages(
         "not as a sermon note.\n"
         "Pick the excerpt whose wording is closest to the question's subject. "
         "Explain what that teaching means in plain language and name the title. "
+        "Reference the Scripture the notes cite, and add the Nordin commentary "
+        "when the excerpts give it. Make the answer understandable in your own words. "
         "Use a brief quotation or a Bible reference. Do not paste a full Bible "
-        "passage, a sermon outline, or the raw notes unless the question asks "
-        "for the passage or the notes.\n"
+        "passage, a sermon outline, a TEXT header, or the raw notes unless the "
+        "question asks for the passage or the notes. "
+        "Never answer with a text dump from the search.\n"
+        "If the question asks for one sentence or another short answer, give only "
+        "that short answer and stop. Do not repeat the same point afterward.\n"
         "Each excerpt is labeled with its sermon title. Credit a sermon title "
         "only with teaching that is in that excerpt. Do not move a line from one "
         "sermon into another sermon's title.\n"
@@ -804,7 +810,8 @@ def pastoral_messages(
         "Do not invent a citation.\n"
         "Answer the question directly in short paragraphs of plain language. "
         "Stay warm. Use a blank line between paragraphs. "
-        "Do not stop after one sentence, one verse, or a one-line definition. "
+        "Unless the question asks for a short answer, do not stop after one sentence, "
+        "one verse, or a one-line definition. "
         "Do not add filler before the answer. "
         "When the excerpts continue, use those later points too, in your own words. "
         "When the excerpts contain more than one point, put a short bold heading "
@@ -1192,7 +1199,7 @@ def _from_notes(query: str, passages: list[dict]) -> str:
         if not excerpt:
             continue
         title = (item.get("title") or "the notes").strip()
-        return f'In "{title}," the notes say: {excerpt}'
+        return f"{title} teaches this: {excerpt}"
     return ""
 
 
@@ -1438,6 +1445,8 @@ def _teaching_window(text: str, terms: list[str]) -> str:
         and not _DECK_LINE_RE.search(sentence)
         and len(sentence) >= 12
         and not re.match(r"(?i)^(intro|text)\b", sentence.strip())
+        and "TEXT:" not in sentence
+        and "INTRO:" not in sentence
         and _reply_words(sentence) <= 45
     ]
     if not sentences:
@@ -1475,7 +1484,7 @@ def _developed_teaching(query: str, passages: list[dict]) -> str:
         if _reply_words(window) < 8:
             continue
         title = (item.get("title") or "the notes").strip()
-        chunks.append(f'In "{title}," the notes say: {window}')
+        chunks.append(f"{title} teaches this: {window}")
         words += _reply_words(window)
         if words >= 80 or len(chunks) == 2:
             break
@@ -1893,23 +1902,109 @@ def _answers_in_plain_language(text: str) -> bool:
     return _reply_words(text) >= 40 and len(sentences) >= 2
 
 
+def _asks_for_short_answer(query: str) -> bool:
+    """A follow-up that asks for one sentence should stay that short."""
+    return bool(
+        re.search(
+            r"\b(?:one|1) short sentence\b|\bin one sentence\b|\bone sentence\b|\bbriefly\b",
+            query or "",
+            re.IGNORECASE,
+        )
+    )
+
+
+def _note_dump(text: str) -> bool:
+    """Raw search text, a TEXT header, or a pasted note block."""
+    raw = text or ""
+    if re.search(r'(?i)\bthe notes say:', raw):
+        return True
+    if re.search(r"(?i)\b(?:intro|text)\s*:", raw):
+        return True
+    return False
+
+
+def _strip_note_dump(text: str) -> str:
+    """Remove a pasted note block and keep the plain sentences around it."""
+    kept = []
+    for block in re.split(r"\n\s*\n", text or ""):
+        piece = block.strip()
+        if not piece or _note_dump(piece):
+            continue
+        kept.append(piece)
+    return "\n\n".join(kept).strip()
+
+
+def _needs_plain_rewrite(answer: str, query: str) -> bool:
+    """Rewrite a dump, or a thin answer when the question did not ask for one."""
+    if not (answer or "").strip() or _note_dump(answer):
+        return True
+    if _asks_for_short_answer(query):
+        return False
+    return not _answers_in_plain_language(answer)
+
+
+def rewrite_plain_answer(
+    query: str,
+    draft: str,
+    passages: list[dict],
+    history: str = "",
+    scripture: str = "",
+) -> str:
+    """One shared rewrite: explain the notes, and do not paste them."""
+    context = _passage_context(query, passages) or "(no sermon excerpts found)"
+    prior = f"Earlier in this chat:\n{history}\n\n" if history else ""
+    scripture_block = f"New King James text:\n{scripture}\n\n" if scripture else ""
+    length = (
+        "The question asks for a short answer. Give only that short answer."
+        if _asks_for_short_answer(query)
+        else "Explain the point in short paragraphs of plain language."
+    )
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                "You rewrite a draft answer for Nordin's AI. "
+                "Reference the Scripture the notes cite, and add the Nordin commentary "
+                "when the excerpts give it. Explain it understandably in your own words. "
+                "Credit Pastor Don only with what the excerpts say. "
+                "A true detail that does not contradict the sermons may stay, in your own voice. "
+                "Do not paste a sermon outline, a TEXT header, a full Bible passage, "
+                "or the raw notes. Never return a text dump from the search. "
+                "Use short paragraphs and short bullets. Do not add filler. "
+                f"{length}"
+            ),
+        },
+        {
+            "role": "user",
+            "content": (
+                f"{prior}{scripture_block}Sermon excerpts:\n{context}\n\n"
+                f"Question: {query}\n\nDraft answer:\n{draft}"
+            ),
+        },
+    ]
+    return "".join(stream_message_tokens(messages, max_tokens=700, temperature=0.2)).strip()
+
+
 def answer_from_passages(draft: str, query: str, passages: list[dict]) -> str:
     """Keep a reply that explains the notes.
 
-    A developed explanation stays. Raw sermon notes are not pasted after it.
-    When the draft is only a sentence, the closest teaching is added in a
-    short cleaned form.
+    A developed explanation stays. A short answer stays short when the question
+    asked for one. Raw sermon notes are not pasted after the reply. When the
+    draft cannot be shown, the closest teaching is added in plain sentences,
+    without a TEXT header or a pasted note block.
     """
     quote = _from_notes(query, passages)
     source = "\n".join(str(item.get("text") or "") for item in passages)
     missing = _subject_missing(query, passages)
-    cleaned = _MISSING_WORD_RE.sub(
-        "",
-        _without_invented_sentences(
-            _without_illustration(_without_refusal_sentences(draft), query),
-            source,
-        ),
-    ).strip()
+    cleaned = _strip_note_dump(
+        _MISSING_WORD_RE.sub(
+            "",
+            _without_invented_sentences(
+                _without_illustration(_without_refusal_sentences(draft), query),
+                source,
+            ),
+        ).strip()
+    )
     teaching = _developed_teaching(query, passages) or quote
     if not passages:
         return shape_reply(cleaned or draft or "")
@@ -1918,11 +2013,12 @@ def answer_from_passages(draft: str, query: str, passages: list[dict]) -> str:
         or _overlaps_passage(cleaned, passages)
         or _restates_note(cleaned, passages)
     )
+    short = _asks_for_short_answer(query)
     if missing:
-        chosen = cleaned if grounded and _answers_in_plain_language(cleaned) else (teaching or cleaned)
-    elif grounded and _answers_in_plain_language(cleaned):
+        chosen = cleaned if grounded and (_answers_in_plain_language(cleaned) or short) else (teaching or cleaned)
+    elif grounded and (_answers_in_plain_language(cleaned) or short):
         chosen = cleaned
-    elif grounded and teaching and _reply_words(cleaned) < 40:
+    elif grounded and teaching and _reply_words(cleaned) < 40 and not short:
         chosen = f"{cleaned}\n\n{teaching}".strip() if cleaned else teaching
     elif grounded:
         chosen = cleaned
@@ -1930,14 +2026,17 @@ def answer_from_passages(draft: str, query: str, passages: list[dict]) -> str:
         chosen = teaching or cleaned
     if (
         teaching
+        and not short
         and _reply_words(chosen) < 40
         and teaching not in chosen
     ):
         chosen = f"{chosen}\n\n{teaching}".strip() if chosen else teaching
+    chosen = _strip_note_dump(chosen) or chosen
     verified = verify_attributed_claims(chosen, query, passages)
-    if _reply_words(verified) < 20 and teaching and teaching not in verified:
+    if _reply_words(verified) < 20 and teaching and teaching not in verified and not short:
         verified = teaching if not verified else f"{verified}\n\n{teaching}".strip()
         verified = verify_attributed_claims(verified, query, passages) or verified
+    verified = _strip_note_dump(verified) or verified
     return _drop_folded_empty_heading(shape_reply(verified), verified)
 
 
@@ -1946,11 +2045,24 @@ def stream_llm_tokens(
     passages: list[dict],
     history: str = "",
     scripture: str = "",
+    started: float | None = None,
 ) -> Iterator[str]:
     """Yield one reply grounded in the sermon excerpts."""
+    started = time.monotonic() if started is None else started
     messages = pastoral_messages(query, passages, history, scripture)
     answer = "".join(stream_message_tokens(messages, max_tokens=1400, temperature=0.2))
-    yield answer_from_passages(answer, query, passages)
+    shaped = answer_from_passages(answer, query, passages)
+    # A second GPU pass is allowed only while the whole reply can still finish
+    # under 15 seconds. The rewrite uses the same excerpts and the same reply.
+    if passages and _needs_plain_rewrite(shaped, query) and time.monotonic() - started < 11:
+        try:
+            rewritten = rewrite_plain_answer(query, shaped or answer, passages, history, scripture)
+        except Exception:
+            logger.exception("Plain rewrite failed")
+            rewritten = ""
+        if rewritten:
+            shaped = answer_from_passages(rewritten, query, passages)
+    yield shaped
 
 
 def stream_message_tokens(
