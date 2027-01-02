@@ -329,6 +329,9 @@ fi
 if [[ ! -f "$CONFIG_ENV" ]]; then
   DJANGO_SECRET_KEY="$(openssl rand -hex 32)"
   POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-$(openssl rand -hex 12)}"
+  if [[ -z "${DJANGO_SUPERUSER_PASSWORD:-}" || "${DJANGO_SUPERUSER_PASSWORD}" == "admin123" ]]; then
+    DJANGO_SUPERUSER_PASSWORD="$(openssl rand -hex 16)"
+  fi
   cat > "$CONFIG_ENV" <<EOF
 DJANGO_SECRET_KEY=${DJANGO_SECRET_KEY}
 DJANGO_DEBUG=true
@@ -339,7 +342,7 @@ DJANGO_SESSION_COOKIE_SECURE=false
 DJANGO_CSRF_COOKIE_SECURE=false
 DJANGO_ADMIN_URL=${DJANGO_ADMIN_URL:-rB4zKwO2wTBCD3pAxRIdTWsvw0w8}
 DJANGO_SUPERUSER_USERNAME=${DJANGO_SUPERUSER_USERNAME:-admin}
-DJANGO_SUPERUSER_PASSWORD=${DJANGO_SUPERUSER_PASSWORD:-admin123}
+DJANGO_SUPERUSER_PASSWORD=${DJANGO_SUPERUSER_PASSWORD}
 DJANGO_SUPERUSER_EMAIL=${DJANGO_SUPERUSER_EMAIL:-admin@localhost}
 POSTGRES_DB=${POSTGRES_DB:-ai_db}
 POSTGRES_USER=${POSTGRES_USER:-pastor}
@@ -384,6 +387,10 @@ else
   log "Keeping existing $CONFIG_ENV"
 fi
 ensure_django_admin_url "$CONFIG_ENV"
+pastor_load_env_file "$CONFIG_ENV"
+if [[ -z "${DJANGO_SUPERUSER_PASSWORD:-}" || "${DJANGO_SUPERUSER_PASSWORD}" == "admin123" ]]; then
+  die "DJANGO_SUPERUSER_PASSWORD must be set in $CONFIG_ENV and must not be the published default"
+fi
 
 # Ensure DB role exists
 pastor_load_env_file "$CONFIG_ENV"
@@ -453,7 +460,7 @@ restore_seed_ingested_catalog || true
 _reset_postgres_id_sequences || true
 python manage.py ensure_superuser
 python manage.py collectstatic --noinput 2>/dev/null || true
-log "Django ready (private admin path: /${DJANGO_ADMIN_URL:-rB4zKwO2wTBCD3pAxRIdTWsvw0w8}/  login: ${DJANGO_SUPERUSER_USERNAME:-admin} / ${DJANGO_SUPERUSER_PASSWORD:-admin123})"
+log "Django ready (private admin path: /${DJANGO_ADMIN_URL:-rB4zKwO2wTBCD3pAxRIdTWsvw0w8}/  username: ${DJANGO_SUPERUSER_USERNAME:-admin}; password is in config.env)"
 
 # ---------------------------------------------------------------------------
 # Start services

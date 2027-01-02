@@ -26,6 +26,10 @@ resolve_frontend_build_dir() {
 
 [[ -f "$CONFIG_ENV" ]] || { echo "Missing $CONFIG_ENV — run install.sh first"; exit 1; }
 pastor_load_env_file "$CONFIG_ENV"
+if [[ -z "${DJANGO_SUPERUSER_PASSWORD:-}" || "${DJANGO_SUPERUSER_PASSWORD}" == "admin123" ]]; then
+  echo "DJANGO_SUPERUSER_PASSWORD must be set in $CONFIG_ENV and must not be the published default" >&2
+  exit 1
+fi
 
 mkdir -p "$LOG_DIR" "${QDRANT_STORAGE:-$WS/qdrant_storage}" "${HF_HOME:-$WS/hf_cache}"
 
@@ -58,6 +62,9 @@ if declare -F pastor_record_running_git >/dev/null 2>&1; then
 fi
 ensure_django_admin_url "$CONFIG_ENV"
 pastor_load_env_file "$CONFIG_ENV"
+if [[ -z "${DJANGO_SUPERUSER_PASSWORD:-}" || "${DJANGO_SUPERUSER_PASSWORD}" == "admin123" ]]; then
+  die "DJANGO_SUPERUSER_PASSWORD must be set in $CONFIG_ENV and must not be the published default"
+fi
 ensure_qdrant_binary || warn "Qdrant binary missing — collections will not load until it is restored"
 # shellcheck disable=SC1091
 source "$SCRIPT_DIR/gpu_runtime.sh"
@@ -526,7 +533,7 @@ screen -dmS django bash -c "
   export HUGGING_FACE_HUB_TOKEN='${HUGGING_FACE_HUB_TOKEN:-${HF_TOKEN:-}}' &&
   export HF_HOME='${HF_HOME:-$WS/hf_cache}' &&
   export DJANGO_SUPERUSER_USERNAME='${DJANGO_SUPERUSER_USERNAME:-admin}' &&
-  export DJANGO_SUPERUSER_PASSWORD='${DJANGO_SUPERUSER_PASSWORD:-admin123}' &&
+  export DJANGO_SUPERUSER_PASSWORD='${DJANGO_SUPERUSER_PASSWORD}' &&
   export DJANGO_SUPERUSER_EMAIL='${DJANGO_SUPERUSER_EMAIL:-admin@localhost}' &&
   export DJANGO_ADMIN_URL='${DJANGO_ADMIN_URL:-rB4zKwO2wTBCD3pAxRIdTWsvw0w8}' &&
   # Gunicorn stays off the GPU. Sermon embed + rerank go through SEARCH_SIDECAR_URL.
