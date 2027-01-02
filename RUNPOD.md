@@ -229,6 +229,8 @@ Paste both IDs plus `RUNPOD_API_KEY` into `tokens.env` on the CPU pod, then
 
 Production is the always-on enclosed GPU pod. It tracks `master`, runs local vLLM, and keeps the named Cloudflare tunnel. `scripts/pod_profile.sh` is the source of truth for channel, GPU, and tunnel; do not trust a stale pod id in this file after a recreate.
 
+When the website runs on a separate pod, the model pod must not start that tunnel. `start.sh` leaves the tunnel off whenever this host runs local vLLM, unless `PUBLIC_SITE=1`. On that model pod the chat proxy and search sidecar listen on `0.0.0.0` so the website pod can call them. A single GPU pod that also serves the public site sets `PUBLIC_SITE=1`.
+
 Updates do not happen when `development` is promoted. On the GPU pod, install the cron once with `bash scripts/install_prod_deploy_cron.sh`. It wakes at 1:00am America/Chicago and exits unless `bash scripts/arm_prod_deploy.sh` wrote `/workspace/persistent/deploy/armed` for the current `master` SHA. The job builds Flutter to a staging directory, dumps Postgres, migrates, restarts, and checks health. A failed health check checks out the previous SHA and restores `frontend/build/web.prev`. The predeploy dump is restored only when migrate failed or the previous process cannot boot. The arm file is removed either way.
 
 The historical CPU production pod id, if still listed below, is not the deploy target:
