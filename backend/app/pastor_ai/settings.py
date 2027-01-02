@@ -187,6 +187,14 @@ CORS_ALLOWED_ORIGINS = [
     if origin.strip()
 ]
 
+from pastor_ai.prod_http import assert_production_http
+
+assert_production_http(
+    debug=DEBUG,
+    allowed_hosts=ALLOWED_HOSTS,
+    cors_allow_all=CORS_ALLOW_ALL_ORIGINS,
+)
+
 CSRF_TRUSTED_ORIGINS = [
     origin.strip()
     for origin in os.getenv("DJANGO_CSRF_TRUSTED_ORIGINS", "http://localhost").split(",")
