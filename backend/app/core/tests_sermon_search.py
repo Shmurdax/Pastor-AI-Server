@@ -356,7 +356,9 @@ class SermonSearchTests(APITestCase):
         self.assertIn("Credit a sermon title only with teaching that is in that excerpt", system)
         self.assertIn("write that detail in your own voice", system)
 
-    def test_first_fruit_rules_are_not_credited_to_generous_living(self):
+    def test_production_style_first_fruit_rules_are_not_credited_to_generous_living(self):
+        # Production-style distinction: only First Fruit contains the tithing rules.
+        # The reply-test library can also store those lines under Generous Living.
         passages = [
             {
                 "title": "First Fruit",
@@ -419,6 +421,42 @@ class SermonSearchTests(APITestCase):
         self.assertNotIn("Fear Not", answer)
         self.assertNotIn("Mother's side", answer)
 
+    def test_unnamed_christmas_lines_are_not_folded_into_the_lazarus_story(self):
+        passages = [
+            {
+                "title": "Lazarus",
+                "text": (
+                    "Lazarus is sick. Jesus is late. Lazarus is dead. "
+                    "The reason Jesus tarried is because there was a need for those around him "
+                    "to be taken to the next level, from a healing to a resurrection."
+                ),
+            },
+            {
+                "title": "The Fear Not's of Christmas",
+                "text": (
+                    "On His Mother's side, Jesus wept at the tomb of His friend Lazarus. "
+                    "On His Father's side, He called Lazarus back to life and abolished death. "
+                    "On His Mother's side, He was buried in a borrowed tomb."
+                ),
+            },
+        ]
+        draft = (
+            "Lazarus was sick, Jesus tarried, and the delay took those around him "
+            "to the next level, from a healing to a resurrection.\n\n"
+            "On His Mother's side, He wept at the tomb of His friend Lazarus. "
+            "On His Father's side, He called Lazarus back to life and abolished death. "
+            "On His Mother's side, He was buried in a borrowed tomb."
+        )
+        answer = answer_from_passages(
+            draft,
+            "Tell the story of Lazarus from Pastor Don's notes. What is the main point?",
+            passages,
+        )
+        self.assertIn("next level", answer)
+        self.assertNotIn("Mother's side", answer)
+        self.assertNotIn("borrowed tomb", answer)
+        self.assertNotIn("abolished death", answer)
+
     def test_a_named_comparison_keeps_both_sermons(self):
         passages = [
             {
@@ -458,7 +496,7 @@ class SermonSearchTests(APITestCase):
         ]
         draft = (
             'In "First Fruit," the tithe of first fruit belongs in the local church before one dime is spent. '
-            "A practical reminder is to set that first portion aside before the rest of the bills are paid."
+            "In my own words, a practical reminder is to set that first portion aside before the rest of the bills are paid."
         )
         answer = verify_attributed_claims(
             draft,
@@ -467,6 +505,26 @@ class SermonSearchTests(APITestCase):
         )
         self.assertIn("local church", answer)
         self.assertIn("practical reminder", answer)
+        self.assertIn("In my own words", answer)
+
+    def test_an_unseparated_detail_is_not_left_as_pastor_dons_teaching(self):
+        passages = [
+            {
+                "title": "First Fruit",
+                "text": "The tithe of first fruit belongs in the local church before one dime is spent.",
+            }
+        ]
+        draft = (
+            'In "First Fruit," the tithe of first fruit belongs in the local church before one dime is spent. '
+            "A household should open a separate missions bank account before writing the first check."
+        )
+        answer = verify_attributed_claims(
+            draft,
+            "Where does the tithe of first fruit belong?",
+            passages,
+        )
+        self.assertIn("local church", answer)
+        self.assertNotIn("missions bank account", answer)
 
     def test_a_false_credit_to_pastor_don_is_removed(self):
         passages = [

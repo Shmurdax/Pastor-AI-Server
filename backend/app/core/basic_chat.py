@@ -786,7 +786,10 @@ def pastoral_messages(
         "subject the excerpt does not name. Do not add a policy or a list of steps "
         "the excerpt does not state.\n"
         "A second excerpt may be used only when it speaks to the same point. "
-        "Name that second sermon. Do not fold its lines into the first sermon's story.\n"
+        "Name that second sermon in the same sentence. Do not fold its lines into "
+        "the first sermon's story, even when you do not name the source. "
+        "If you add a true detail that is not in the excerpts, begin that sentence "
+        "with In my own words.\n"
         "If the closest line uses the question's word as a figure of speech, "
         "include the sentences around it and say what that figure stands for. "
         "Do not answer with that line alone.\n"
@@ -1446,9 +1449,17 @@ def _developed_teaching(query: str, passages: list[dict]) -> str:
     """The closest notes at length, for a reply that would otherwise be one line."""
     terms = _distinctive_terms(query)
     ranked = sorted(passages, key=lambda item: _passage_rank(item, terms), reverse=True)
+    best_hits = max((_subject_hits(item.get("text") or "", query) for item in passages), default=0)
     chunks = []
     words = 0
     for item in ranked:
+        title = (item.get("title") or "").strip()
+        if (
+            best_hits
+            and not _query_names_title(query, title)
+            and _subject_hits(item.get("text") or "", query) < best_hits
+        ):
+            continue
         raw = _plain_marks(_without_illustration(item.get("text") or "", query))
         usable = " ".join(_DECK_LINE_RE.sub(" ", _usable_text(raw, terms)).split()).strip()
         window = _teaching_window(usable, terms)
@@ -1621,18 +1632,45 @@ def _replace_title(sentence: str, old: str, new: str) -> str:
     return updated
 
 
+_SEPARATED_VOICE_RE = re.compile(
+    r"(?i)\b(?:in my own words|additional context|not from (?:that|this|the requested) sermon)\b"
+)
+
+
+def _query_names_title(query: str, title: str) -> bool:
+    title_n = _norm_title(title)
+    return bool(title_n) and title_n in _norm_title(query)
+
+
+def _primary_title(blobs: dict[str, str], query: str) -> str:
+    """The sermon that teaches the question, not a neighbor that only names it."""
+    terms = _distinctive_terms(query)
+
+    def score(title: str) -> tuple[int, int]:
+        blob = blobs[title].lower()
+        weighted = 0
+        for index, term in enumerate(terms):
+            weighted += blob.count(term) * (len(terms) - index) * 10
+        title_n = _norm_title(title)
+        if _query_names_title(query, title) or any(term in title_n for term in terms):
+            weighted += 100
+        return weighted, len(blobs[title])
+
+    return max(blobs, key=score)
+
+
 def verify_attributed_claims(answer: str, query: str, passages: list[dict]) -> str:
     """Keep a citation only when the named sermon actually says it.
 
     A line credited to the wrong retrieved sermon is moved to the sermon that
-    contains it. A sermon that only brushes the subject is left out when
-    another retrieved sermon teaches it. Extra explanation stays when it is
-    not credited to Pastor Don or a sermon.
+    contains it. A neighbor sermon's lines are dropped when they are folded
+    into the requested story without naming that sermon. Extra explanation
+    stays only when it is clearly separated from Pastor Don's teaching.
     """
     blobs = _title_blobs(passages)
     if not blobs or not (answer or "").strip():
         return answer or ""
-    primary = max(blobs, key=lambda title: (_subject_hits(blobs[title], query), len(blobs[title])))
+    primary = _primary_title(blobs, query)
     primary_hits = _subject_hits(blobs[primary], query)
     kept_lines: list[str] = []
     for line in (answer or "").splitlines():
@@ -1672,9 +1710,28 @@ def verify_attributed_claims(answer: str, query: str, passages: list[dict]) -> s
                     break
             if drop:
                 continue
-            if not cited and _OWN_VOICE_RE.search(piece):
-                _best, best_score = _best_title(piece, blobs)
-                if best_score < 0.40 and len(_claim_terms(piece)) >= 4:
+            if not cited:
+                separated = bool(_SEPARATED_VOICE_RE.search(piece))
+                primary_support = _support_ratio(piece, blobs[primary])
+                best, best_score = _best_title(piece, blobs)
+                folded_neighbor = (
+                    not separated
+                    and best
+                    and best != primary
+                    and not _query_names_title(query, best)
+                    and best_score >= 0.45
+                    and primary_support < 0.34
+                    and len(_claim_terms(piece)) >= 4
+                )
+                unmarked_claim = (
+                    not separated
+                    and primary_support < 0.28
+                    and best_score < 0.34
+                    and len(_claim_terms(piece)) >= 4
+                )
+                if folded_neighbor or unmarked_claim:
+                    continue
+                if _OWN_VOICE_RE.search(piece) and best_score < 0.40 and len(_claim_terms(piece)) >= 4:
                     continue
             kept_sentences.append(piece)
         if kept_sentences:
