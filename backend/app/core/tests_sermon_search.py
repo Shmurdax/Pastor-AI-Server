@@ -466,6 +466,17 @@ class SermonSearchTests(APITestCase):
         self.assertNotIn("Dual Nature", answer)
         self.assertNotIn("Father's side", answer)
 
+        named = answer_from_passages(
+            'The delay took them to the next level. '
+            'In the sermon "The Fear Not\'s of Christmas," the dual nature of Christ is highlighted. '
+            "While He wept at the tomb as a man, He also called Lazarus back to life.",
+            "Tell the story of Lazarus from Pastor Don's notes. What is the main point?",
+            passages,
+        )
+        self.assertIn("next level", named)
+        self.assertNotIn("Christmas", named)
+        self.assertNotIn("dual nature", named.lower())
+
     def test_a_lazarus_paraphrase_stays_when_a_neighbor_shares_ordinary_words(self):
         passages = [
             {

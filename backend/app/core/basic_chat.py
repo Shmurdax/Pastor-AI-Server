@@ -1833,12 +1833,14 @@ def verify_attributed_claims(answer: str, query: str, passages: list[dict]) -> s
                 query_names_title = _query_names_title(query, title)
                 primary_support = _support_ratio(piece, blobs[primary], title)
                 neighbor_title, neighbor_hits = _neighbor_only_hits(piece, primary, blobs)
+                asks_for_these_notes = bool(re.search(r"\bnotes\b", query or "", re.IGNORECASE))
                 if (
                     title != primary
                     and not query_names_title
                     and primary_hits >= 1
                     and (
                         neighbor_hits >= 1
+                        or asks_for_these_notes
                         or (
                             title_hits <= primary_hits
                             and primary_support < 0.34
