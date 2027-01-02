@@ -460,6 +460,7 @@ class SermonSearchTests(APITestCase):
         self.assertNotIn("Mother’s side", answer)
         self.assertNotIn("borrowed tomb", answer)
         self.assertNotIn("abolished death", answer)
+        self.assertNotIn("Dual Nature", answer)
 
     def test_a_named_comparison_keeps_both_sermons(self):
         passages = [

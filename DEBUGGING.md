@@ -25,7 +25,7 @@ Keep the closest real teaching. Do not add a policy or a list of steps the excer
 
 Seen on Don. First-fruit rules from *First Fruit* were credited to *Generous Living*. A Lazarus answer then folded *The Fear Not's of Christmas* into the Lazarus story.
 
-Credit a sermon title only with teaching that is in that excerpt. A Lazarus answer must not absorb a Christmas sermon's lines just because those sentences never name the source. If a true detail is not in the notes, separate it as the assistant's own words and do not attribute it to Pastor Don. Check attributed claims against the cited excerpts before the reply is shown, including the streamed reply.
+Credit a sermon title only with teaching that is in that excerpt. A Lazarus answer must not absorb a Christmas sermon's lines just because those sentences never name the source. When that filtering removes a section, remove its heading too. Do not leave the empty heading as a trailing bullet. If a true detail is not in the notes, separate it as the assistant's own words and do not attribute it to Pastor Don. Check attributed claims against the cited excerpts before the reply is shown, including the streamed reply.
 
 ### Fabricated teachings credited to Dr. Cottle
 

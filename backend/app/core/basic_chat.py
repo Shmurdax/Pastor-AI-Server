@@ -1705,6 +1705,19 @@ def _neighbor_claim(sentence: str, primary: str, blobs: dict[str, str], query: s
     )
 
 
+def _isolate_headings(text: str) -> str:
+    """Put a bold heading on its own line so an emptied section can be removed."""
+
+    def replace(match: re.Match) -> str:
+        inner = match.group(1).strip()
+        words = inner.split()
+        if "." in inner or not 1 <= len(words) <= 8:
+            return match.group(0)
+        return f"\n\n**{inner}**\n\n"
+
+    return re.sub(r"\*\*([^*\n]{1,90})\*\*", replace, text or "")
+
+
 def _drop_empty_headings(lines: list[str]) -> list[str]:
     cleaned: list[str] = []
     for index, line in enumerate(lines):
@@ -1715,6 +1728,26 @@ def _drop_empty_headings(lines: list[str]) -> list[str]:
                 continue
         cleaned.append(line)
     return cleaned
+
+
+def _drop_folded_empty_heading(shaped: str, verified: str) -> str:
+    """Remove a heading that shaping turned into a bullet after its content was filtered."""
+    verified_lines = [line.strip() for line in (verified or "").splitlines() if line.strip()]
+    if not verified_lines:
+        return shaped
+    last = verified_lines[-1]
+    if not (last.startswith("**") and last.endswith("**")):
+        return shaped
+    title = last.strip("*").strip()
+    shaped_lines = (shaped or "").splitlines()
+    while shaped_lines and not shaped_lines[-1].strip():
+        shaped_lines.pop()
+    if not shaped_lines:
+        return shaped
+    tail = shaped_lines[-1].strip()
+    if tail in {title, f"- {title}", f"**{title}**"}:
+        shaped_lines.pop()
+    return "\n".join(shaped_lines).strip()
 
 
 def verify_attributed_claims(answer: str, query: str, passages: list[dict]) -> str:
@@ -1728,6 +1761,7 @@ def verify_attributed_claims(answer: str, query: str, passages: list[dict]) -> s
     blobs = _title_blobs(passages)
     if not blobs or not (answer or "").strip():
         return answer or ""
+    answer = _isolate_headings(answer)
     primary = _primary_title(blobs, query)
     primary_hits = _subject_hits(blobs[primary], query)
     kept_lines: list[str] = []
@@ -1865,7 +1899,7 @@ def answer_from_passages(draft: str, query: str, passages: list[dict]) -> str:
     if _reply_words(verified) < 40 and teaching and teaching not in verified:
         verified = f"{verified}\n\n{teaching}".strip() if verified else teaching
         verified = verify_attributed_claims(verified, query, passages) or verified
-    return shape_reply(verified)
+    return _drop_folded_empty_heading(shape_reply(verified), verified)
 
 
 def stream_llm_tokens(
