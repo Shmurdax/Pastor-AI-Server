@@ -1398,6 +1398,8 @@ def shape_reply(text: str) -> str:
     lines = []
     for line in raw.splitlines():
         piece = " ".join(line.split())
+        if piece in {"-", "-:"}:
+            continue
         if piece:
             lines.append(piece)
         elif lines and lines[-1] != "":
