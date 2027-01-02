@@ -1569,6 +1569,14 @@ def _fold_marks(text: str) -> str:
     return (text or "").replace("’", "'").replace("‘", "'").replace("`", "'")
 
 
+def _term_in(term: str, blob: str) -> bool:
+    """Match a claim word even when the notes omit the possessive apostrophe."""
+    if term in blob:
+        return True
+    bare = term.replace("'", "")
+    return bare != term and bare in blob
+
+
 def _claim_terms(sentence: str, cited_title: str = "") -> list[str]:
     text = _fold_marks(sentence)
     if cited_title:
@@ -1586,7 +1594,7 @@ def _support_ratio(sentence: str, blob: str, cited_title: str = "") -> float:
     if len(terms) < 3:
         return 1.0
     lowered = _fold_marks(blob).lower()
-    hits = sum(1 for term in terms if term in lowered)
+    hits = sum(1 for term in terms if _term_in(term, lowered))
     return hits / len(terms)
 
 
@@ -1682,7 +1690,11 @@ def _neighbor_only_hits(sentence: str, primary: str, blobs: dict[str, str]) -> t
         if title == primary:
             continue
         lowered = _fold_marks(blob).lower()
-        only = [term for term in terms if term in lowered and term not in primary_blob]
+        only = [
+            term
+            for term in terms
+            if _term_in(term, lowered) and not _term_in(term, primary_blob)
+        ]
         hits = len(only)
         if hits > best_hits or (
             hits == best_hits and any(len(term) >= 6 for term in only)
@@ -1700,7 +1712,7 @@ def _neighbor_claim(sentence: str, primary: str, blobs: dict[str, str], query: s
     primary_blob = _fold_marks(blobs.get(primary) or "").lower()
     neighbor_blob = _fold_marks(blobs.get(title) or "").lower()
     return any(
-        len(term) >= 6 and term in neighbor_blob and term not in primary_blob
+        len(term) >= 6 and _term_in(term, neighbor_blob) and not _term_in(term, primary_blob)
         for term in _claim_terms(sentence)
     )
 

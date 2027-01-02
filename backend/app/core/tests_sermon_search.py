@@ -435,9 +435,9 @@ class SermonSearchTests(APITestCase):
             {
                 "title": "The Fear Not's of Christmas",
                 "text": (
-                    "On His Mother’s side, Jesus wept at the tomb of His friend Lazarus. "
-                    "On His Father’s side, He called Lazarus back to life and abolished death. "
-                    "On His Mother’s side, He was buried in a borrowed tomb."
+                    "On His Mothers side, Jesus wept at the tomb of His friend Lazarus. "
+                    "On His Fathers side, He called Lazarus back to life and abolished death. "
+                    "On His Mothers side, He was buried in a borrowed tomb."
                 ),
             },
         ]
@@ -449,6 +449,9 @@ class SermonSearchTests(APITestCase):
             "On His Mother's side, He wept at the tomb of His friend Lazarus. "
             "On His Father's side, He called Lazarus back to life and abolished death. "
             "On His Mother's side, He was buried in a borrowed tomb."
+            "\n\n**The Dual Nature of Christ**\n\n"
+            "This duality is seen even in the account of Lazarus:\n\n"
+            "- On His Father's side, He called Lazarus back to life."
         )
         answer = answer_from_passages(
             draft,
@@ -461,6 +464,7 @@ class SermonSearchTests(APITestCase):
         self.assertNotIn("borrowed tomb", answer)
         self.assertNotIn("abolished death", answer)
         self.assertNotIn("Dual Nature", answer)
+        self.assertNotIn("Father's side", answer)
 
     def test_a_named_comparison_keeps_both_sermons(self):
         passages = [
