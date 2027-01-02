@@ -477,6 +477,16 @@ class SermonSearchTests(APITestCase):
         self.assertNotIn("Christmas", named)
         self.assertNotIn("dual nature", named.lower())
 
+        closed = answer_from_passages(
+            "The delay took those around him to the next level.\n\n"
+            'In the sermon "Lazarus," it is noted that while Jesus wept at the tomb of His friend, '
+            "He also possessed the power of His Father to call Lazarus back to life.",
+            "Tell the story of Lazarus from Pastor Don's notes. What is the main point?",
+            passages,
+        )
+        self.assertIn("call Lazarus back to life", closed)
+        self.assertNotIn("Christmas", closed)
+
     def test_a_lazarus_paraphrase_stays_when_a_neighbor_shares_ordinary_words(self):
         passages = [
             {

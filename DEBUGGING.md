@@ -79,7 +79,7 @@ Drop chunks under the rerank floor. Keep a chunk that uses the subject's own wor
 
 Seen on both. Don's saved reply was cut at 1,100 characters, so sermon notes stopped mid-list. Ron's first grounding filter required a verbatim overlap on every sentence, so answers shrank to a clause.
 
-Let the reply finish. Don's ceiling is 1,400 tokens and 6,500 characters, ending on a sentence only past that. Ron may explain in his assistant's own words. Attribute to Ron only what the notes say.
+Let the reply finish. Don's ceiling is 1,400 tokens and 6,500 characters, ending on a sentence only past that. A Lazarus draft ended with a sentence that named the Lazarus sermon, and verification dropped that close because the Christmas notes also mention the tomb. Keep a closing sentence that cites the requested sermon. After a neighbor citation is dropped, keep the later sentences that return to the requested teaching. Unless the question asks for a short answer, the reply should be able to end with a conclusion or a relevant follow-up question. Ron may explain in his assistant's own words. Attribute to Ron only what the notes say.
 
 A reply must not paste raw sermon notes after a short answer. The serving follow-up "Repeat the two elements I asked about, in one short sentence" already answered in one sentence, and post-processing then appended `In "Finding a Place to Serve," the notes say:` plus the TEXT scripture block because the draft was under 40 words. Keep that short answer. Do not append the raw notes. Explain the notes in plain language, reference the Scripture, and add the Nordin commentary when it applies. A follow-up that says "I asked" is searched with the subject that opened the chat.
 

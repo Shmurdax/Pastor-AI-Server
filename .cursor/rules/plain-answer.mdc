@@ -13,6 +13,8 @@ Keep short paragraphs and short bullet points. Do not add filler. Credit Pastor 
 
 A follow-up that asks for a short answer, such as one sentence, stays that short.
 
+Unless the question asks for a short answer, let the model finish naturally. The answer should end with a brief conclusion or one relevant follow-up question when that fits. Do not add prompt rules, filters, stop sequences, or token limits that cut a finished answer before that close. Keep the readable wording and formatting. Do not dump raw search text, and do not credit Pastor Don with a line he did not say.
+
 Additional GPU passes are allowed on the shared chat path when they keep the answer from becoming a search dump, as long as the complete response stays under 15 seconds.
 
 Before changing the chat path or reporting a test, read `DEBUGGING.md`. If a reply repeats an issue listed there, fix that repeat and rerun the question before showing it.

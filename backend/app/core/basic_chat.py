@@ -782,7 +782,7 @@ def pastoral_messages(
         "question asks for the passage or the notes. "
         "Never answer with a text dump from the search.\n"
         "If the question asks for one sentence or another short answer, give only "
-        "that short answer and stop. Do not repeat the same point afterward.\n"
+        "that short answer. Do not add a conclusion or a follow-up question to a short answer.\n"
         "Each excerpt is labeled with its sermon title. Credit a sermon title "
         "only with teaching that is in that excerpt. Do not move a line from one "
         "sermon into another sermon's title.\n"
@@ -820,7 +820,10 @@ def pastoral_messages(
         "Keep each bullet to one short sentence. "
         "Do not use a hash mark. Do not put a heading or a bullet in the middle of a sentence. "
         "You choose the order, the headings, and the wording. "
-        "Do not add a heading, a bullet, or a point the excerpts do not support."
+        "Do not add a heading, a bullet, or a point the excerpts do not support. "
+        "Unless the question asks for a short answer, finish the answer. "
+        "End with a brief conclusion, or with one relevant follow-up question when that helps. "
+        "Do not stop in the middle of the explanation."
     )
     return [
         {
@@ -1746,7 +1749,8 @@ def _neighbor_claim(sentence: str, primary: str, blobs: dict[str, str], query: s
         return False
     if hits >= 2:
         return True
-    return any(len(term) >= 6 for term in only)
+    # One ordinary shared word, such as experience, is not a neighbor claim.
+    return False
 
 
 def _isolate_headings(text: str) -> str:
@@ -1856,7 +1860,12 @@ def verify_attributed_claims(answer: str, query: str, passages: list[dict]) -> s
                 elif cited_score < 0.28 and best_score < 0.34 and _OWN_VOICE_RE.search(piece):
                     drop = True
                     break
-                elif neighbor_title and neighbor_hits >= 2 and not _query_names_title(query, neighbor_title):
+                elif (
+                    title != primary
+                    and neighbor_title
+                    and neighbor_hits >= 2
+                    and not _query_names_title(query, neighbor_title)
+                ):
                     section_neighbor = neighbor_title
                     drop = True
                     break
@@ -1869,8 +1878,13 @@ def verify_attributed_claims(answer: str, query: str, passages: list[dict]) -> s
                 continue
             if section_neighbor and not _query_names_title(query, section_neighbor):
                 primary_support = _support_ratio(piece, blobs[primary])
-                if neighbor_hits >= 1 or separated or primary_support < 0.45:
+                # Drop only a continued neighbor claim. A later sentence that
+                # returns to the requested sermon, or closes the answer, stays.
+                if _neighbor_claim(piece, primary, blobs, query) or (
+                    neighbor_hits >= 1 and primary_support < 0.45
+                ):
                     continue
+                section_neighbor = ""
             if not cited:
                 primary_support = _support_ratio(piece, blobs[primary])
                 best, best_score = _best_title(piece, blobs)
@@ -1975,6 +1989,8 @@ def rewrite_plain_answer(
                 "Do not paste a sermon outline, a TEXT header, a full Bible passage, "
                 "or the raw notes. Never return a text dump from the search. "
                 "Use short paragraphs and short bullets. Do not add filler. "
+                "Unless the question asks for a short answer, finish with a brief conclusion "
+                "or one relevant follow-up question. Do not stop in the middle of the explanation. "
                 f"{length}"
             ),
         },
@@ -1986,7 +2002,7 @@ def rewrite_plain_answer(
             ),
         },
     ]
-    return "".join(stream_message_tokens(messages, max_tokens=700, temperature=0.2)).strip()
+    return "".join(stream_message_tokens(messages, max_tokens=1400, temperature=0.2)).strip()
 
 
 def answer_from_passages(draft: str, query: str, passages: list[dict]) -> str:

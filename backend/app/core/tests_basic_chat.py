@@ -320,7 +320,9 @@ class ReplyLengthTests(unittest.TestCase):
             "Repeat the two elements I asked about, in one short sentence.",
             [{"title": "Finding a Place to Serve", "text": "Serving requires hands-on activity and commitment."}],
         )[0]["content"]
-        self.assertIn("give only that short answer and stop", short)
+        self.assertIn("give only that short answer", short)
+        self.assertIn("End with a brief conclusion", system)
+        self.assertIn("one relevant follow-up question", system)
 
     def test_a_one_sentence_draft_opens_the_rest_of_the_note(self):
         from core.basic_chat import answer_from_passages
