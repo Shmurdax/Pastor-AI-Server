@@ -147,6 +147,37 @@ class PersistDbTests(unittest.TestCase):
             else:
                 os.environ["PERSIST_PG_DUMP"] = previous
 
+    def test_dump_file_is_private(self):
+        import os
+        import stat
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from .persist_db import dump_persistent_postgres
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "ai_db.dump"
+            previous = os.environ.get("PERSIST_PG_DUMP")
+            os.environ["PERSIST_PG_DUMP"] = str(dest)
+            try:
+                def fake_run(cmd, **kwargs):
+                    dump_file = str(cmd[-1]).rsplit(" -f ", 1)[-1]
+                    Path(dump_file).write_bytes(b"dump-bytes")
+                    return type("Result", (), {"returncode": 0, "stderr": "", "stdout": ""})()
+
+                with patch("core.persist_db.subprocess.run", side_effect=fake_run), patch(
+                    "core.persist_db._django_uses_postgres", return_value=True
+                ):
+                    self.assertTrue(dump_persistent_postgres())
+                mode = stat.S_IMODE(dest.stat().st_mode)
+                self.assertEqual(mode, 0o600)
+            finally:
+                if previous is None:
+                    os.environ.pop("PERSIST_PG_DUMP", None)
+                else:
+                    os.environ["PERSIST_PG_DUMP"] = previous
+
     def test_dump_skips_invalid_database_name(self):
         import os
 

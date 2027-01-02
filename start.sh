@@ -213,6 +213,7 @@ if ! curl -sf "http://127.0.0.1:${QDRANT_PORT}/readyz" >/dev/null 2>&1 \
   # that selects the directory. Passing the flag makes the process exit and
   # the fallback then opens the parent folder, which has no collection.
   screen -dmS qdrant bash -c "
+    export QDRANT__SERVICE__HOST=127.0.0.1 &&
     export QDRANT__SERVICE__HTTP_PORT=${QDRANT_PORT} &&
     export QDRANT__STORAGE__STORAGE_PATH='${QDRANT_LIVE_STORAGE}' &&
     exec '${QDRANT_BIN}' >> '${LOG_DIR}/qdrant.log' 2>&1
@@ -376,7 +377,7 @@ if [[ "${NEED_VLLM_START:-0}" == "1" ]]; then
     cd '${APP_DIR}' &&
     export VLLM_API_KEY='${VLLM_PUBLISH_KEY}' &&
     export VLLM_UPSTREAM='http://127.0.0.1:${VLLM_PORT}' &&
-    export GPU_API_PROXY_HOST='0.0.0.0' &&
+    export GPU_API_PROXY_HOST='127.0.0.1' &&
     export GPU_API_PROXY_PORT='${GPU_API_PROXY_PORT}' &&
     exec python -m core.gpu_api_proxy >> '${LOG_DIR}/gpu_api_proxy.log' 2>&1
   "
@@ -417,7 +418,7 @@ if [[ "$GPU_SEARCH_SIDECAR" == "1" ]]; then
       export HF_TOKEN='${HUGGING_FACE_HUB_TOKEN:-${HF_TOKEN:-}}' &&
       export VLLM_API_KEY='${VLLM_API_KEY:-${RUNPOD_API_KEY:-}}' &&
       export PYTHONUNBUFFERED=1 &&
-      exec python -u manage.py run_search_sidecar --host 0.0.0.0 --port ${SEARCH_SIDECAR_PORT} \
+      exec python -u manage.py run_search_sidecar --host 127.0.0.1 --port ${SEARCH_SIDECAR_PORT} \
         >> '${LOG_DIR}/search_sidecar.log' 2>&1
     "
     log "Sermon search sidecar starting on :${SEARCH_SIDECAR_PORT}"

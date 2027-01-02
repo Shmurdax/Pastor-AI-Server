@@ -321,7 +321,7 @@ _pg_dump_app_db() {
   fi
   cp -f "$tmp" "${PERSIST_PG_DUMP}.tmp"
   mv -f "${PERSIST_PG_DUMP}.tmp" "$PERSIST_PG_DUMP"
-  chmod a+r "$PERSIST_PG_DUMP" 2>/dev/null || true
+  chmod 600 "$PERSIST_PG_DUMP" 2>/dev/null || true
   rm -f "$tmp"
   return 0
 }
@@ -355,7 +355,7 @@ start_postgres_dump_loop() {
         mkdir -p '${PERSIST_PG_ROOT}'
         cp -f \"\$tmp\" '${PERSIST_PG_DUMP}.tmp'
         mv -f '${PERSIST_PG_DUMP}.tmp' '${PERSIST_PG_DUMP}'
-        chmod a+r '${PERSIST_PG_DUMP}' 2>/dev/null || true
+        chmod 600 '${PERSIST_PG_DUMP}' 2>/dev/null || true
       fi
       rm -f \"\$tmp\"
     done
@@ -377,7 +377,8 @@ _restore_persistent_postgres() {
 
   log "Restoring app database from $PERSIST_PG_DUMP"
   cp -f "$PERSIST_PG_DUMP" "$restore_copy"
-  chmod a+r "$restore_copy"
+  chown postgres:postgres "$restore_copy" 2>/dev/null || true
+  chmod 600 "$restore_copy"
 
   # Custom-format restore: warnings from --clean on an empty DB are expected.
   su -s /bin/bash postgres -c "pg_restore --no-owner --role='${user}' --clean --if-exists -d '${db}' '${restore_copy}'" \
@@ -409,7 +410,7 @@ restore_seed_ingested_catalog() {
   if [[ -s "$seed" && ! -s "$persist_seed" ]]; then
     mkdir -p "$PERSIST_PG_ROOT"
     cp -f "$seed" "$persist_seed" 2>/dev/null || true
-    chmod a+r "$persist_seed" 2>/dev/null || true
+    chmod 600 "$persist_seed" 2>/dev/null || true
   fi
   [[ -s "$seed" ]] || return 0
   _pg_ready || return 0

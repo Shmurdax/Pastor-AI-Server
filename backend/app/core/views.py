@@ -225,6 +225,23 @@ def _client_fingerprint(request) -> str:
     return f"ua:{user_agent}"
 
 
+def _user_owns_chat_message(request, message: ChatMessage) -> bool:
+    """A report may copy only a chat turn that belongs to the signed-in user."""
+    user = getattr(request, "user", None)
+    if user is None or not getattr(user, "is_authenticated", False):
+        return False
+    if message.user_id == user.id:
+        return True
+    if message.user_id is not None:
+        return False
+    client_session_id = ""
+    if hasattr(request, "data"):
+        client_session_id = request.data.get("session_id") or ""
+    if not str(client_session_id).strip():
+        return False
+    return message.session_id == _scoped_session_id(request, str(client_session_id))
+
+
 def _scoped_session_id(request, provided_session_id: str) -> str:
     """
     Isolate each Flutter chat UUID under a stable identity key.
@@ -507,7 +524,7 @@ class ResponseReportAPIView(APIView):
             )
 
         message = ChatMessage.objects.filter(pk=message_id).first()
-        if message is None:
+        if message is None or not _user_owns_chat_message(request, message):
             return Response(
                 {"detail": "Chat message not found."},
                 status=status.HTTP_404_NOT_FOUND,
