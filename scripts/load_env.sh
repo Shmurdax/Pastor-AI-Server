@@ -37,6 +37,19 @@ pastor_load_env_file() {
   done < "$file"
 }
 
+# Print the last value of KEY from FILE. A missing file or key prints nothing
+# and returns 0, so `set -euo pipefail` callers can treat the key as optional.
+pastor_env_file_get() {
+  local file="${1:-}"
+  local key="${2:-}"
+  [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || return 0
+  (
+    unset "$key"
+    pastor_load_env_file "$file"
+    printf '%s' "${!key-}"
+  )
+}
+
 # Print KEY="escaped value" so the line can be sourced by bash.
 pastor_env_quoted_assignment() {
   local key="${1:-}"

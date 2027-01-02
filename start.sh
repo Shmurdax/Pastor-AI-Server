@@ -240,7 +240,9 @@ fi
 # A local GPU sidecar, when this machine has one, replaces it below.
 SEARCH_SIDECAR_URL=""
 if [[ -f "$CONFIG_ENV" ]]; then
-  _remote_sidecar="$(grep -E '^SEARCH_SIDECAR_URL=' "$CONFIG_ENV" | tail -1 | cut -d= -f2- | tr -d '"' | tr -d "'")"
+  # CPU-search pods often have no SEARCH_SIDECAR_URL line. A grep miss exits 1,
+  # and pipefail would stop start.sh after Qdrant, before Django is launched.
+  _remote_sidecar="$(pastor_env_file_get "$CONFIG_ENV" SEARCH_SIDECAR_URL)"
   case "$_remote_sidecar" in
     http://127.0.0.1*|http://localhost*|http://[::1]*|https://127.0.0.1*|https://localhost*|https://[::1]*)
       # A CPU pod reaches Gemma and the reranker through a local tunnel.
