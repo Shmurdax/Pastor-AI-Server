@@ -773,7 +773,10 @@ def pastoral_messages(
         "The New King James text, when present, is Scripture. Quote it as the verse, "
         "not as a sermon note.\n"
         "Pick the excerpt whose wording is closest to the question's subject. "
-        "Quote or closely paraphrase that teaching and name the title.\n"
+        "Explain what that teaching means in plain language and name the title. "
+        "Use a brief quotation or a Bible reference. Do not paste a full Bible "
+        "passage, a sermon outline, or the raw notes unless the question asks "
+        "for the passage or the notes.\n"
         "Each excerpt is labeled with its sermon title. Credit a sermon title "
         "only with teaching that is in that excerpt. Do not move a line from one "
         "sermon into another sermon's title.\n"
@@ -799,13 +802,15 @@ def pastoral_messages(
         "mention, address, or support an answer. Do not refuse. "
         "Do not write that the notes do not use a word.\n"
         "Do not invent a citation.\n"
-        "Write a full answer in your own arrangement. Stay warm. "
-        "Use several short paragraphs with a blank line between them. "
+        "Answer the question directly in short paragraphs of plain language. "
+        "Stay warm. Use a blank line between paragraphs. "
         "Do not stop after one sentence, one verse, or a one-line definition. "
-        "When the excerpts continue, use those later points too. "
+        "Do not add filler before the answer. "
+        "When the excerpts continue, use those later points too, in your own words. "
         "When the excerpts contain more than one point, put a short bold heading "
         "on its own line, then a blank line, then the paragraph for that point. "
         "Put each bullet on its own line starting with a hyphen, and use bullets when there is more than one line. "
+        "Keep each bullet to one short sentence. "
         "Do not use a hash mark. Do not put a heading or a bullet in the middle of a sentence. "
         "You choose the order, the headings, and the wording. "
         "Do not add a heading, a bullet, or a point the excerpts do not support."
@@ -1429,7 +1434,11 @@ def _teaching_window(text: str, terms: list[str]) -> str:
     sentences = [
         sentence
         for sentence in split_sentences(text)
-        if sentence and not _DECK_LINE_RE.search(sentence) and len(sentence) >= 12
+        if sentence
+        and not _DECK_LINE_RE.search(sentence)
+        and len(sentence) >= 12
+        and not re.match(r"(?i)^(intro|text)\b", sentence.strip())
+        and _reply_words(sentence) <= 45
     ]
     if not sentences:
         return ""
@@ -1439,9 +1448,9 @@ def _teaching_window(text: str, terms: list[str]) -> str:
         if any(_has_term(sentence, term) for term in anchors):
             start = max(0, index - 1)
             break
-    window = " ".join(sentences[start : start + 10]).strip()
-    if len(window) > 1800:
-        window = window[:1800].rsplit(" ", 1)[0].rstrip(" ,;:-")
+    window = " ".join(sentences[start : start + 4]).strip()
+    if len(window) > 500:
+        window = window[:500].rsplit(" ", 1)[0].rstrip(" ,;:-")
     return window
 
 
@@ -1468,7 +1477,7 @@ def _developed_teaching(query: str, passages: list[dict]) -> str:
         title = (item.get("title") or "the notes").strip()
         chunks.append(f'In "{title}," the notes say: {window}')
         words += _reply_words(window)
-        if words >= 160 or len(chunks) == 3:
+        if words >= 80 or len(chunks) == 2:
             break
     return "\n\n".join(chunks)
 
@@ -1866,11 +1875,18 @@ def verify_attributed_claims(answer: str, query: str, passages: list[dict]) -> s
     return verified or answer
 
 
-def answer_from_passages(draft: str, query: str, passages: list[dict]) -> str:
-    """Keep a developed reply that stays inside the notes.
+def _answers_in_plain_language(text: str) -> bool:
+    """A grounded reply that already explains the point stays as the answer."""
+    sentences = [piece for piece in re.split(r"(?<=[.!?])\s+", (text or "").strip()) if piece.strip()]
+    return _reply_words(text) >= 40 and len(sentences) >= 2
 
-    A short subject window is not a substitute for that reply. When the draft
-    is only a sentence, the closest note is opened out around the subject.
+
+def answer_from_passages(draft: str, query: str, passages: list[dict]) -> str:
+    """Keep a reply that explains the notes.
+
+    A developed explanation stays. Raw sermon notes are not pasted after it.
+    When the draft is only a sentence, the closest teaching is added in a
+    short cleaned form.
     """
     quote = _from_notes(query, passages)
     source = "\n".join(str(item.get("text") or "") for item in passages)
@@ -1891,10 +1907,10 @@ def answer_from_passages(draft: str, query: str, passages: list[dict]) -> str:
         or _restates_note(cleaned, passages)
     )
     if missing:
-        chosen = cleaned if grounded and _reply_words(cleaned) >= 80 else (teaching or cleaned)
-    elif grounded and _reply_words(cleaned) >= 140:
+        chosen = cleaned if grounded and _answers_in_plain_language(cleaned) else (teaching or cleaned)
+    elif grounded and _answers_in_plain_language(cleaned):
         chosen = cleaned
-    elif grounded and teaching and _reply_words(teaching) > _reply_words(cleaned) + 25:
+    elif grounded and teaching and _reply_words(cleaned) < 40:
         chosen = f"{cleaned}\n\n{teaching}".strip() if cleaned else teaching
     elif grounded:
         chosen = cleaned
@@ -1902,14 +1918,13 @@ def answer_from_passages(draft: str, query: str, passages: list[dict]) -> str:
         chosen = teaching or cleaned
     if (
         teaching
-        and _reply_words(chosen) < 80
-        and _reply_words(teaching) > _reply_words(chosen) + 20
+        and _reply_words(chosen) < 40
         and teaching not in chosen
     ):
         chosen = f"{chosen}\n\n{teaching}".strip() if chosen else teaching
     verified = verify_attributed_claims(chosen, query, passages)
-    if _reply_words(verified) < 40 and teaching and teaching not in verified:
-        verified = f"{verified}\n\n{teaching}".strip() if verified else teaching
+    if _reply_words(verified) < 20 and teaching and teaching not in verified:
+        verified = teaching if not verified else f"{verified}\n\n{teaching}".strip()
         verified = verify_attributed_claims(verified, query, passages) or verified
     return _drop_folded_empty_heading(shape_reply(verified), verified)
 

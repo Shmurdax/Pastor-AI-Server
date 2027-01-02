@@ -276,6 +276,45 @@ class ReplyLengthTests(unittest.TestCase):
         self.assertGreater(len(answer), 400)
         self.assertNotIn('The notes do not use the word', answer)
 
+    def test_a_plain_explanation_is_not_followed_by_the_raw_notes(self):
+        from core.basic_chat import answer_from_passages
+
+        passages = [{
+            "title": "Serving Well",
+            "text": (
+                "INTRO: Someone said most people would like to serve God only in an advisory capacity. "
+                "There are two non-negotiable elements to serving: Serving requires hands-on activity. "
+                "Serving requires commitment. "
+                "I Peter 4:10-12 Each of you has been blessed with one of God's many wonderful gifts."
+            ),
+            "score": 0.8,
+        }]
+        draft = (
+            "Finding a Place to Serve names two elements that cannot be skipped.\n\n"
+            "Serving requires hands-on activity, and serving requires commitment. "
+            "There are two non-negotiable elements to serving. "
+            "Serving requires hands-on activity and serving requires commitment from the church."
+        )
+        answer = answer_from_passages(
+            draft,
+            "What two non-negotiable elements of serving does Finding a Place to Serve name?",
+            passages,
+        )
+        self.assertIn("hands-on", answer)
+        self.assertIn("commitment", answer)
+        self.assertNotIn("the notes say", answer)
+        self.assertNotIn("INTRO:", answer)
+
+    def test_the_shared_prompt_asks_for_a_plain_explanation(self):
+        from core.basic_chat import pastoral_messages
+
+        system = pastoral_messages(
+            "Which giant did Jonathan conquer?",
+            [{"title": "Facing the Giants of Life", "text": "Jonathan conquered the giant of greed."}],
+        )[0]["content"]
+        self.assertIn("Explain what that teaching means in plain language", system)
+        self.assertIn("Do not paste a full Bible passage", system)
+
     def test_a_one_sentence_draft_opens_the_rest_of_the_note(self):
         from core.basic_chat import answer_from_passages
 
